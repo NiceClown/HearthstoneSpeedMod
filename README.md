@@ -1,0 +1,91 @@
+# SpeedMod — Hearthstone Speed Mod & Battlegrounds Assistant
+
+An independent, open-source animation speed mod and Battlegrounds overlay for Hearthstone on Windows — built from scratch with **no third-party license checks, no telemetry, and no Battle.net platform spoofing**.
+
+---
+
+## Features
+
+### 1. Animation Speed Control & Fast Reconnect
+- **Adjustable Speed (`x1` – `x10`)**: Speeds up combat, tavern animations, and card resolution cleanly via `TimeScaleMgr`.
+- **In-Game Draggable Pill Overlay**:
+  - **Mouse wheel** over the speed pill adjusts speed in smooth `±0.25` increments.
+  - **`−` / `+`** buttons change speed by the configured step.
+  - **Speed readout** toggles between `x1` and your remembered speed.
+  - **`MAX`** button jumps straight to your configured maximum (`x10` by default).
+  - **`REC`** button triggers an instant fast reconnect to skip long combat animations.
+  - **`BG`** button toggles the Battlegrounds Assistant overlay (`F6`).
+- **Configurable Hotkeys** (`SpeedMod.json` or GUI):
+  - `F1`: Slower · `F2`: Faster · `F3`: Reset / Toggle `x1` · `F4`: Max Speed · `F5`: Reconnect · `F6`: Toggle BG Panel.
+
+### 2. Free Battlegrounds Assistant Overlay (No Subscription Required)
+- **Hero Picker Helper**: Shows Firestone tier (`S/A/B/C/D`), average placement, pick rate, armor, curve advice, and tribe impact right above the hero selection screen.
+- **Hover Opponent Boards with Portraits & Real Combat Stats**: Hover over any player on the leaderboard (or open the **Boards** tab) to inspect their last seen warband with card portraits, minion names, Golden badges, and **real buffed combat stats** (rather than stock base tavern stats).
+- **Meta Comps**: Firestone + HSReplay tier-listed comps filtered live by active lobby tribes, with Core/Addon cards and guides.
+- **Turn-Categorized Dark Gifts (BG Season)**: Filterable by current turn (`Now`), `T3–5` (Early), `T4–8` (Mid), `T6+` (Late), `Any`, or `All`, with synergy notes and restrictions.
+- **Unique Cards (Non-Bestiary)**: Searchable reference for Tier 7 minions, Hero Buddies, Darkmoon Prizes, and Quest Rewards.
+- **Match History**: Automatically records your placements, hero, turns, and final warband locally.
+
+### 3. Localization & GitHub Auto-Updater
+- **Auto Language Detection (`Auto / EN / RU`)**: Detects Windows OS UI language automatically (`en` or `ru`), or lets you switch manually in the launcher header — syncing both the launcher UI and in-game overlay + HearthstoneJSON card database (`enUS` / `ruRU`).
+- **GitHub Releases Update Check**: Launcher checks `NiceClown/HearthstoneSpeedMod` releases automatically and offers one-click self-update with safe executable replacement.
+
+### 4. Local CASC Verification & Recovery
+- Verifies `Assembly-CSharp.dll` MD5 against Hearthstone's local CASC storage and checks all 5 runtime hooks before patching.
+- Recovers a clean vanilla `Assembly-CSharp.dll` from local CASC / Blizzard CDN if an older mod or corrupted file is present.
+
+---
+
+## Quick Start
+
+1. Download **`SpeedModLauncher.exe`** from [Releases](https://github.com/NiceClown/HearthstoneSpeedMod/releases).
+   - `SpeedModLauncher.exe` is **single-file portable** — `SpeedMod.dll`, `Mono.Cecil.dll`, and resources are embedded inside.
+2. Close Hearthstone.
+3. Run `SpeedModLauncher.exe` and click **Install** (or simply click **Launch Game**, which installs/updates automatically when needed).
+4. Once Hearthstone updates to a new patch, launch `SpeedModLauncher.exe` to re-apply the patch cleanly.
+
+---
+
+## CLI Usage (`SpeedModPatcher.exe`)
+
+```bat
+SpeedModPatcher.exe install [gamePath] [--force]
+SpeedModPatcher.exe restore [gamePath]
+SpeedModPatcher.exe status  [gamePath]
+SpeedModPatcher.exe verify  [gamePath]
+SpeedModPatcher.exe recover [gamePath]
+SpeedModPatcher.exe bg-update [gamePath]
+SpeedModPatcher.exe check-update
+```
+
+- Configuration file: `Hearthstone_Data\Managed\SpeedMod.json`
+- Battlegrounds cache: `Hearthstone_Data\Managed\SpeedMod.bgdata.json`
+- Match history: `Hearthstone_Data\Managed\SpeedMod.bghistory.json`
+- Clean backup created automatically: `Assembly-CSharp.dll.speedmod.bak`
+
+---
+
+## Building from Source
+
+Requires Windows with `.NET Framework 4.x` (`csc.exe` — built into Windows 10/11), PowerShell, and Hearthstone installed (for Managed reference assemblies):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+Outputs are generated in `dist\`:
+- `dist\SpeedMod.dll` (also audited via `Mono.Cecil` against Hearthstone's `Managed\` DLLs — `0 missing references`)
+- `dist\SpeedModPatcher.exe`
+- `dist\SpeedModLauncher.exe`
+
+---
+
+## Disclaimer & Safety Notes
+
+- Modifies `Assembly-CSharp.dll` purely by injecting a single hook call (`SpeedMod.ModEntry.Tick()`) into `UniversalInputManager.Update()`, keeping a clean backup (`.speedmod.bak`) and allowing full one-click restoration via **Restore Original**.
+- Uses local UI/time-scale hooks and public Battlegrounds statistics APIs (`HearthstoneJSON`, `Firestone`, `HSReplay`); does not spoof battle.net accounts or inspect server packets.
+- Use at your own risk in accordance with Hearthstone's terms of service.
+
+## License
+
+MIT License — see [LICENSE](LICENSE).

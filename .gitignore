@@ -1,0 +1,14 @@
+# Build artifacts (published in GitHub Releases)
+dist/
+
+# Local test & backup files
+make_test_copy.ps1
+*.bak
+*.old
+*.new
+*.log
+*.user
+*.suo
+.vs/
+bin/
+obj/
