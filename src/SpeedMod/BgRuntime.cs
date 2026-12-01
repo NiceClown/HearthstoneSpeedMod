@@ -42,6 +42,7 @@ namespace SpeedMod
         public string OwnerHeroCardId;
         public string OwnerHeroNameRu;
         public string TextRu;
+        public string Keywords;
         public float AvgPlacement;
     }
 
@@ -79,33 +80,23 @@ namespace SpeedMod
     }
 
     [Serializable]
-    public class BgDarkGiftEntry
+    public class BgTimewarpEntry
     {
         public string CardId;
         public int DbfId;
         public string NameRu;
         public string TextRu;
-        public string Category;
-        public string SynergyTip;
-        public int MinTurn;
-        public int MaxTurn;
-        public string TurnGroup;
-        public string RestrictionRu;
-    }
-
-    [Serializable]
-    public class BgTrinketEntry
-    {
-        public string CardId;
-        public int DbfId;
-        public string NameRu;
-        public string TextRu;
-        public string TrinketType;
-        public List<int> Tribes = new List<int>();
+        public string WarpTier;
+        public int Turn;
+        public int Cost;
+        public string CardKind;
+        public int Atk;
+        public int Hp;
+        public List<int> Races = new List<int>();
+        public bool IsNewS15;
+        public string Keywords;
         public float AvgPlacement;
-        public float PickRate;
         public int DataPoints;
-        public string Tip;
     }
 
     [Serializable]
@@ -128,8 +119,7 @@ namespace SpeedMod
         public List<BgCompEntry> Comps = new List<BgCompEntry>();
         public List<BgUniqueCardEntry> UniqueCards = new List<BgUniqueCardEntry>();
         public List<BgCardRef> CardRefs = new List<BgCardRef>();
-        public List<BgDarkGiftEntry> DarkGifts = new List<BgDarkGiftEntry>();
-        public List<BgTrinketEntry> Trinkets = new List<BgTrinketEntry>();
+        public List<BgTimewarpEntry> Timewarped = new List<BgTimewarpEntry>();
         public List<BgAnomalyEntry> Anomalies = new List<BgAnomalyEntry>();
     }
 
@@ -166,8 +156,7 @@ namespace SpeedMod
         public static readonly Dictionary<int, BgHeroEntry> HeroesByDbfId = new Dictionary<int, BgHeroEntry>();
         public static readonly Dictionary<int, BgCardRef> CardRefsByDbfId = new Dictionary<int, BgCardRef>();
         public static readonly Dictionary<string, BgCardRef> CardRefsByCardId = new Dictionary<string, BgCardRef>(StringComparer.OrdinalIgnoreCase);
-        public static readonly Dictionary<string, BgDarkGiftEntry> DarkGiftsByCardId = new Dictionary<string, BgDarkGiftEntry>(StringComparer.OrdinalIgnoreCase);
-        public static readonly Dictionary<string, BgTrinketEntry> TrinketsByCardId = new Dictionary<string, BgTrinketEntry>(StringComparer.OrdinalIgnoreCase);
+        public static readonly Dictionary<string, BgTimewarpEntry> TimewarpedByCardId = new Dictionary<string, BgTimewarpEntry>(StringComparer.OrdinalIgnoreCase);
         public static readonly Dictionary<string, BgAnomalyEntry> AnomaliesByCardId = new Dictionary<string, BgAnomalyEntry>(StringComparer.OrdinalIgnoreCase);
 
         public static void Initialize(string managedDir)
@@ -211,7 +200,7 @@ namespace SpeedMod
                 Debug.Log("[SpeedMod] BG database loaded: heroes=" + Db.Heroes.Count +
                           ", comps=" + Db.Comps.Count +
                           ", unique=" + Db.UniqueCards.Count +
-                          ", darkGifts=" + Db.DarkGifts.Count);
+                          ", timewarped=" + Db.Timewarped.Count);
             }
             catch (Exception ex)
             {
@@ -245,8 +234,7 @@ namespace SpeedMod
             HeroesByDbfId.Clear();
             CardRefsByDbfId.Clear();
             CardRefsByCardId.Clear();
-            DarkGiftsByCardId.Clear();
-            TrinketsByCardId.Clear();
+            TimewarpedByCardId.Clear();
             AnomaliesByCardId.Clear();
 
             if (Db == null) return;
@@ -263,15 +251,10 @@ namespace SpeedMod
                 if (r.DbfId > 0) CardRefsByDbfId[r.DbfId] = r;
                 if (!string.IsNullOrEmpty(r.CardId)) CardRefsByCardId[r.CardId] = r;
             }
-            for (int i = 0; i < Db.DarkGifts.Count; i++)
+            for (int i = 0; i < Db.Timewarped.Count; i++)
             {
-                BgDarkGiftEntry g = Db.DarkGifts[i];
-                if (!string.IsNullOrEmpty(g.CardId)) DarkGiftsByCardId[g.CardId] = g;
-            }
-            for (int i = 0; i < Db.Trinkets.Count; i++)
-            {
-                BgTrinketEntry tr = Db.Trinkets[i];
-                if (!string.IsNullOrEmpty(tr.CardId)) TrinketsByCardId[tr.CardId] = tr;
+                BgTimewarpEntry tw = Db.Timewarped[i];
+                if (!string.IsNullOrEmpty(tw.CardId)) TimewarpedByCardId[tw.CardId] = tw;
             }
             for (int i = 0; i < Db.Anomalies.Count; i++)
             {
@@ -504,6 +487,7 @@ namespace SpeedMod
                     u.OwnerHeroCardId = BgMiniJson.GetStr(d, "OwnerHeroCardId");
                     u.OwnerHeroNameRu = BgMiniJson.GetStr(d, "OwnerHeroNameRu");
                     u.TextRu = BgMiniJson.GetStr(d, "TextRu");
+                    u.Keywords = BgMiniJson.GetStr(d, "Keywords");
                     u.AvgPlacement = BgMiniJson.GetFloat(d, "AvgPlacement", 0f);
                     db.UniqueCards.Add(u);
                 }
@@ -526,51 +510,30 @@ namespace SpeedMod
                 }
             }
 
-            List<object> gifts = BgMiniJson.GetList(root, "DarkGifts");
-            if (gifts != null)
+            List<object> tws = BgMiniJson.GetList(root, "Timewarped");
+            if (tws != null)
             {
-                for (int i = 0; i < gifts.Count; i++)
+                for (int i = 0; i < tws.Count; i++)
                 {
-                    Dictionary<string, object> d = gifts[i] as Dictionary<string, object>;
+                    Dictionary<string, object> d = tws[i] as Dictionary<string, object>;
                     if (d == null) continue;
-                    BgDarkGiftEntry g = new BgDarkGiftEntry();
-                    g.CardId = BgMiniJson.GetStr(d, "CardId");
-                    g.DbfId = BgMiniJson.GetInt(d, "DbfId", 0);
-                    g.NameRu = BgMiniJson.GetStr(d, "NameRu");
-                    g.TextRu = BgMiniJson.GetStr(d, "TextRu");
-                    g.Category = BgMiniJson.GetStr(d, "Category");
-                    g.SynergyTip = BgMiniJson.GetStr(d, "SynergyTip");
-                    g.MinTurn = BgMiniJson.GetInt(d, "MinTurn", 0);
-                    g.MaxTurn = BgMiniJson.GetInt(d, "MaxTurn", 0);
-                    g.TurnGroup = BgMiniJson.GetStr(d, "TurnGroup");
-                    g.RestrictionRu = BgMiniJson.GetStr(d, "RestrictionRu");
-                    if (g.MinTurn <= 0 || string.IsNullOrEmpty(g.TurnGroup))
-                    {
-                        ApplyDarkGiftTurnMetadata(g);
-                    }
-                    db.DarkGifts.Add(g);
-                }
-            }
-
-            List<object> trs = BgMiniJson.GetList(root, "Trinkets");
-            if (trs != null)
-            {
-                for (int i = 0; i < trs.Count; i++)
-                {
-                    Dictionary<string, object> d = trs[i] as Dictionary<string, object>;
-                    if (d == null) continue;
-                    BgTrinketEntry tr = new BgTrinketEntry();
-                    tr.CardId = BgMiniJson.GetStr(d, "CardId");
-                    tr.DbfId = BgMiniJson.GetInt(d, "DbfId", 0);
-                    tr.NameRu = BgMiniJson.GetStr(d, "NameRu");
-                    tr.TextRu = BgMiniJson.GetStr(d, "TextRu");
-                    tr.TrinketType = BgMiniJson.GetStr(d, "TrinketType");
-                    tr.Tribes = ReadIntList(d, "Tribes");
-                    tr.AvgPlacement = BgMiniJson.GetFloat(d, "AvgPlacement", 0f);
-                    tr.PickRate = BgMiniJson.GetFloat(d, "PickRate", 0f);
-                    tr.DataPoints = BgMiniJson.GetInt(d, "DataPoints", 0);
-                    tr.Tip = BgMiniJson.GetStr(d, "Tip");
-                    db.Trinkets.Add(tr);
+                    BgTimewarpEntry tw = new BgTimewarpEntry();
+                    tw.CardId = BgMiniJson.GetStr(d, "CardId");
+                    tw.DbfId = BgMiniJson.GetInt(d, "DbfId", 0);
+                    tw.NameRu = BgMiniJson.GetStr(d, "NameRu");
+                    tw.TextRu = BgMiniJson.GetStr(d, "TextRu");
+                    tw.WarpTier = BgMiniJson.GetStr(d, "WarpTier");
+                    tw.Turn = BgMiniJson.GetInt(d, "Turn", 6);
+                    tw.Cost = BgMiniJson.GetInt(d, "Cost", 1);
+                    tw.CardKind = BgMiniJson.GetStr(d, "CardKind");
+                    tw.Atk = BgMiniJson.GetInt(d, "Atk", 0);
+                    tw.Hp = BgMiniJson.GetInt(d, "Hp", 0);
+                    tw.Races = ReadIntList(d, "Races");
+                    tw.IsNewS15 = BgMiniJson.GetBool(d, "IsNewS15");
+                    tw.Keywords = BgMiniJson.GetStr(d, "Keywords");
+                    tw.AvgPlacement = BgMiniJson.GetFloat(d, "AvgPlacement", 0f);
+                    tw.DataPoints = BgMiniJson.GetInt(d, "DataPoints", 0);
+                    db.Timewarped.Add(tw);
                 }
             }
 
@@ -679,74 +642,71 @@ namespace SpeedMod
             return res;
         }
 
-        public static string FormatDarkGiftTurnWindow(BgDarkGiftEntry g)
+        public static string FormatWarpTier(BgTimewarpEntry tw)
         {
-            string pfx = ModEntry.Loc("Х", "T");
-            if (g == null || g.MinTurn <= 0) return pfx + "3+";
-            if (g.MaxTurn > 0 && g.MaxTurn == g.MinTurn) return pfx + g.MinTurn;
-            if (g.MaxTurn > 0) return pfx + g.MinTurn + "–" + g.MaxTurn;
-            return pfx + g.MinTurn + "+";
+            if (tw == null) return string.Empty;
+            return string.Equals(tw.WarpTier, "Minor", StringComparison.OrdinalIgnoreCase)
+                ? ModEntry.Loc("Малая (Х6)", "Minor (T6)")
+                : ModEntry.Loc("Ключевая (Х9)", "Major (T9)");
         }
 
-        private static void SetDgMeta(BgDarkGiftEntry g, int minT, int maxT, string groupRu, string groupEn, string restrRu, string restrEn)
+        public static string FormatWarpShort(BgTimewarpEntry tw)
         {
-            g.MinTurn = minT;
-            g.MaxTurn = maxT;
-            g.TurnGroup = ModEntry.Loc(groupRu, groupEn);
-            g.RestrictionRu = ModEntry.Loc(restrRu, restrEn);
+            if (tw == null) return string.Empty;
+            string turn = string.Equals(tw.WarpTier, "Minor", StringComparison.OrdinalIgnoreCase)
+                ? ModEntry.Loc("Х6", "T6")
+                : ModEntry.Loc("Х9", "T9");
+            return turn + " · " + tw.Cost + ModEntry.Loc(" Хр", " Chr");
         }
 
-        public static void ApplyDarkGiftTurnMetadata(BgDarkGiftEntry g)
+        public static string FormatCardKind(string cardKind)
         {
-            if (g == null) return;
-            string cid = (g.CardId ?? string.Empty).ToUpperInvariant();
-            if (cid.EndsWith("_000T73", StringComparison.Ordinal)) { SetDgMeta(g, 3, 3, "Ранние (3–5)", "Early (3–5)", "", ""); return; }
-            if (cid.EndsWith("_000T82", StringComparison.Ordinal)) { SetDgMeta(g, 3, 4, "Ранние (3–5)", "Early (3–5)", "С типом существа", "Has minion type"); return; }
-            if (cid.EndsWith("_000T80", StringComparison.Ordinal)) { SetDgMeta(g, 3, 5, "Ранние (3–5)", "Early (3–5)", "", ""); return; }
-            if (cid.EndsWith("_000T74", StringComparison.Ordinal)) { SetDgMeta(g, 3, 5, "Ранние (3–5)", "Early (3–5)", "", ""); return; }
-            if (cid.EndsWith("_000T75", StringComparison.Ordinal)) { SetDgMeta(g, 3, 5, "Ранние (3–5)", "Early (3–5)", "", ""); return; }
-            if (cid.EndsWith("_000T51", StringComparison.Ordinal)) { SetDgMeta(g, 3, 5, "Ранние (3–5)", "Early (3–5)", "", ""); return; }
-            if (cid.EndsWith("_000T52", StringComparison.Ordinal)) { SetDgMeta(g, 4, 5, "Ранние (3–5)", "Early (3–5)", "", ""); return; }
+            if (string.Equals(cardKind, "HeroPower", StringComparison.OrdinalIgnoreCase))
+            {
+                return ModEntry.Loc("2-я сила героя", "2nd Hero Power");
+            }
+            if (string.Equals(cardKind, "Spell", StringComparison.OrdinalIgnoreCase))
+            {
+                return ModEntry.Loc("Заклинание", "Spell");
+            }
+            return ModEntry.Loc("Существо", "Minion");
+        }
 
-            if (cid.EndsWith("_000T28T", StringComparison.Ordinal)) { SetDgMeta(g, 4, 6, "Мидгейм (4–8)", "Midgame (4–8)", "Кличи в матче", "Battlecries played"); return; }
-            if (cid.EndsWith("_000T29T", StringComparison.Ordinal)) { SetDgMeta(g, 4, 6, "Мидгейм (4–8)", "Midgame (4–8)", "Хрипы в матче", "Deathrattles triggered"); return; }
-            if (cid.EndsWith("_000T18", StringComparison.Ordinal)) { SetDgMeta(g, 4, 7, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T64", StringComparison.Ordinal)) { SetDgMeta(g, 4, 7, "Мидгейм (4–8)", "Midgame (4–8)", "С типом существа", "Has minion type"); return; }
-            if (cid.EndsWith("_000T14", StringComparison.Ordinal)) { SetDgMeta(g, 4, 8, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T30T", StringComparison.Ordinal)) { SetDgMeta(g, 5, 6, "Мидгейм (4–8)", "Midgame (4–8)", "Заклинания таверны", "Tavern spells cast"); return; }
-            if (cid.EndsWith("_000T66", StringComparison.Ordinal)) { SetDgMeta(g, 5, 8, "Мидгейм (4–8)", "Midgame (4–8)", "Натиск / Демоны", "Rally / Demons"); return; }
-            if (cid.EndsWith("_000T5", StringComparison.Ordinal)) { SetDgMeta(g, 5, 8, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T21", StringComparison.Ordinal)) { SetDgMeta(g, 5, 8, "Мидгейм (4–8)", "Midgame (4–8)", "Эффект конца хода", "End-of-turn minion"); return; }
-            if (cid.EndsWith("_000T65", StringComparison.Ordinal)) { SetDgMeta(g, 5, 8, "Мидгейм (4–8)", "Midgame (4–8)", "Таверна Т3+", "Tavern Tier 3+"); return; }
-            if (cid.EndsWith("_000T71", StringComparison.Ordinal)) { SetDgMeta(g, 5, 9, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T7", StringComparison.Ordinal)) { SetDgMeta(g, 5, 9, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T4", StringComparison.Ordinal)) { SetDgMeta(g, 6, 8, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T3", StringComparison.Ordinal)) { SetDgMeta(g, 6, 9, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T", StringComparison.Ordinal)) { SetDgMeta(g, 6, 9, "Мидгейм (4–8)", "Midgame (4–8)", "С типом существа", "Has minion type"); return; }
-            if (cid.EndsWith("_000T2", StringComparison.Ordinal)) { SetDgMeta(g, 6, 9, "Мидгейм (4–8)", "Midgame (4–8)", "С типом существа", "Has minion type"); return; }
+        public static string FormatKeywords(string keywords)
+        {
+            if (string.IsNullOrEmpty(keywords)) return string.Empty;
+            string[] parts = keywords.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            List<string> labels = new List<string>();
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string k = parts[i].Trim();
+                if (string.Equals(k, "Resilient", StringComparison.OrdinalIgnoreCase))
+                {
+                    labels.Add(ModEntry.Loc("Стойкость", "Resilient"));
+                }
+                else if (string.Equals(k, "Mission", StringComparison.OrdinalIgnoreCase))
+                {
+                    labels.Add(ModEntry.Loc("Цель", "Mission"));
+                }
+                else if (string.Equals(k, "Invocation", StringComparison.OrdinalIgnoreCase))
+                {
+                    labels.Add(ModEntry.Loc("Воззвание", "Invocation"));
+                }
+            }
+            return string.Join(" · ", labels.ToArray());
+        }
 
-            if (cid.EndsWith("_000T15", StringComparison.Ordinal)) { SetDgMeta(g, 5, 0, "Лейтгейм (6+)", "Late (6+)", "С божеств. щитом", "Divine Shield minion"); return; }
-            if (cid.EndsWith("_000T11", StringComparison.Ordinal)) { SetDgMeta(g, 5, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-            if (cid.EndsWith("_000T16", StringComparison.Ordinal)) { SetDgMeta(g, 5, 0, "Лейтгейм (6+)", "Late (6+)", "С предсм. хрипом", "Deathrattle minion"); return; }
-            if (cid.EndsWith("_000T50", StringComparison.Ordinal)) { SetDgMeta(g, 6, 0, "Лейтгейм (6+)", "Late (6+)", "Только драконы", "Dragons only"); return; }
-            if (cid.EndsWith("_000T10", StringComparison.Ordinal)) { SetDgMeta(g, 6, 0, "Лейтгейм (6+)", "Late (6+)", "С боевым кличем", "Battlecry minion"); return; }
-            if (cid.EndsWith("_000T9", StringComparison.Ordinal)) { SetDgMeta(g, 6, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-            if (cid.EndsWith("_000T89", StringComparison.Ordinal)) { SetDgMeta(g, 6, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-            if (cid.EndsWith("_000T28", StringComparison.Ordinal)) { SetDgMeta(g, 7, 0, "Лейтгейм (6+)", "Late (6+)", "Кличи в матче", "Battlecries played"); return; }
-            if (cid.EndsWith("_000T29", StringComparison.Ordinal)) { SetDgMeta(g, 7, 0, "Лейтгейм (6+)", "Late (6+)", "Хрипы в матче", "Deathrattles triggered"); return; }
-            if (cid.EndsWith("_000T30", StringComparison.Ordinal)) { SetDgMeta(g, 7, 0, "Лейтгейм (6+)", "Late (6+)", "Заклинания таверны", "Tavern spells cast"); return; }
-            if (cid.EndsWith("_000T64T", StringComparison.Ordinal)) { SetDgMeta(g, 7, 0, "Лейтгейм (6+)", "Late (6+)", "С типом существа", "Has minion type"); return; }
-            if (cid.EndsWith("_000T81", StringComparison.Ordinal)) { SetDgMeta(g, 8, 0, "Лейтгейм (6+)", "Late (6+)", "Без расы", "No minion type"); return; }
-            if (cid.EndsWith("_000T22", StringComparison.Ordinal)) { SetDgMeta(g, 8, 0, "Лейтгейм (6+)", "Late (6+)", "Без расы", "No minion type"); return; }
-            if (cid.EndsWith("_000T61", StringComparison.Ordinal)) { SetDgMeta(g, 9, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-            if (cid.EndsWith("_000T69", StringComparison.Ordinal)) { SetDgMeta(g, 9, 0, "Лейтгейм (6+)", "Late (6+)", "Только мурлоки", "Murlocs only"); return; }
-            if (cid.EndsWith("_000T12", StringComparison.Ordinal)) { SetDgMeta(g, 10, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-            if (cid.EndsWith("_000T72", StringComparison.Ordinal)) { SetDgMeta(g, 11, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-            if (cid.EndsWith("_000T60", StringComparison.Ordinal)) { SetDgMeta(g, 12, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-
-            if (cid.EndsWith("_000T62", StringComparison.Ordinal)) { SetDgMeta(g, 3, 0, "Любой ход (3+)", "Any turn (3+)", "Наги / Чародейство", "Naga / Spellcraft"); return; }
-            if (cid.EndsWith("_000T79", StringComparison.Ordinal)) { SetDgMeta(g, 3, 0, "Любой ход (3+)", "Any turn (3+)", "С местью", "Avenge minion"); return; }
-            SetDgMeta(g, 3, 0, "Любой ход (3+)", "Any turn (3+)", "", "");
+        public static string FormatRacesShort(List<int> races)
+        {
+            if (races == null || races.Count == 0) return string.Empty;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < races.Count; i++)
+            {
+                if (races[i] <= 0) continue;
+                if (sb.Length > 0) sb.Append("/");
+                sb.Append(GetRaceShortRu(races[i]));
+            }
+            return sb.ToString();
         }
     }
 
@@ -1002,8 +962,7 @@ namespace SpeedMod
         public static readonly HashSet<string> OfferedHeroLockedCardIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public static readonly List<string> LobbyHeroCardIds = new List<string>();
         public static readonly List<string> OwnedCardIds = new List<string>();
-        public static readonly List<string> ActiveTrinketCardIds = new List<string>();
-        public static readonly List<string> ActiveDarkGiftCardIds = new List<string>();
+        public static readonly List<string> ActiveTimewarpCardIds = new List<string>();
         public static readonly List<BgOpponentInfo> Players = new List<BgOpponentInfo>();
         public static readonly Dictionary<int, BgOpponentBoardSnapshot> OpponentBoards = new Dictionary<int, BgOpponentBoardSnapshot>();
         public static readonly List<string> LastKnownLocalBoard = new List<string>();
@@ -1226,8 +1185,7 @@ namespace SpeedMod
             OfferedHeroFallbackNames.Clear();
             OfferedHeroLockedCardIds.Clear();
             OwnedCardIds.Clear();
-            ActiveTrinketCardIds.Clear();
-            ActiveDarkGiftCardIds.Clear();
+            ActiveTimewarpCardIds.Clear();
 
             List<object> localBoardEntities = new List<object>();
             List<object> enemyBoardEntities = new List<object>();
@@ -1263,22 +1221,13 @@ namespace SpeedMod
                     }
                 }
 
-                // Trinkets & Dark Gifts (local or active)
-                if ((GetEntityTag(ent, 3407) == 1 || cid.IndexOf("MagicItem", StringComparison.OrdinalIgnoreCase) >= 0) &&
-                    (isLocal || zone == 1 || zone == 3))
+                // Timewarped Tavern cards (owned on board/hand, or currently offered in Timewarped shop)
+                if (BgDataStore.TimewarpedByCardId.ContainsKey(cid) &&
+                    ((isLocal && (zone == 1 || zone == 3)) || (InShop && !InCombat && (zone == 1 || zone == 3))))
                 {
-                    if (!ActiveTrinketCardIds.Contains(cid))
+                    if (!ActiveTimewarpCardIds.Contains(cid))
                     {
-                        ActiveTrinketCardIds.Add(cid);
-                    }
-                }
-
-                if (cid.StartsWith("BG36_MidGameEffect", StringComparison.OrdinalIgnoreCase) &&
-                    (isLocal || zone == 1 || zone == 3 || zone == 0))
-                {
-                    if (!ActiveDarkGiftCardIds.Contains(cid))
-                    {
-                        ActiveDarkGiftCardIds.Add(cid);
+                        ActiveTimewarpCardIds.Add(cid);
                     }
                 }
 
@@ -1664,8 +1613,7 @@ namespace SpeedMod
             OfferedHeroLockedCardIds.Clear();
             LobbyHeroCardIds.Clear();
             OwnedCardIds.Clear();
-            ActiveTrinketCardIds.Clear();
-            ActiveDarkGiftCardIds.Clear();
+            ActiveTimewarpCardIds.Clear();
             Players.Clear();
             OpponentBoards.Clear();
             LastKnownLocalBoard.Clear();
@@ -1868,11 +1816,11 @@ namespace SpeedMod
         private static bool s_compsOnlyLobby = true;
         private static int s_expandedCompId = -1;
 
-        private static string s_uniqueKind = "T7"; // T7, Buddy, Prize, Quest
+        private static string s_uniqueKind = "S15"; // S15, T7, Buddy, Prize, Quest
         private static bool s_buddiesOnlyLobby = true;
 
-        private static int s_seasonSubTab;  // 0=DarkGift, 1=Trinkets, 2=Hero
-        private static string s_darkGiftTurnFilter = "now";
+        private static int s_seasonSubTab;  // 0=Timewarped, 1=Hero/Anomaly
+        private static string s_timewarpFilter = "auto";
 
         private static int s_selectedPlayerId = -1;
 
@@ -2039,8 +1987,11 @@ namespace SpeedMod
                 // Header text
                 s_titleStyle.fontSize = Mathf.RoundToInt(13f * scale);
                 s_titleStyle.normal.textColor = new Color(0.96f, 0.84f, 0.51f, 1f);
+                string seasonTitle = (BgDataStore.Db != null && !string.IsNullOrEmpty(BgDataStore.Db.SeasonLabel))
+                    ? BgDataStore.Db.SeasonLabel
+                    : ModEntry.Loc("Искажённая Империя (S15)", "Warped Empire (S15)");
                 GUI.Label(new Rect(px + Mathf.Round(10f * scale), py, panelW - Mathf.Round(44f * scale), headerRect.height),
-                    ModEntry.Loc("BG Помощник · Тёмный дар", "BG Helper · Dark Gifts"), s_titleStyle);
+                    ModEntry.Loc("BG Помощник · ", "BG Helper · ") + seasonTitle, s_titleStyle);
 
                 // Close button
                 if (DrawMiniBtn(closeRect, "×", closeRect.Contains(mouse), false, scale))
@@ -2068,8 +2019,8 @@ namespace SpeedMod
                 };
                 string[] tabTips = new string[] {
                     ModEntry.Loc("Топ компы меты, ключевые карты и гайды сборки (HSReplay + Firestone)", "Meta comps, core minions and build guides (HSReplay + Firestone)"),
-                    ModEntry.Loc("Карты вне Бестиария: Тир 7, Компаньоны, Призы, Квесты", "Non-Bestiary cards only: Tier 7, Buddies, Prizes, Quests"),
-                    ModEntry.Loc("Механика сезона «Тёмный дар» (по ходам), аксессуары, аномалия", "Season mechanic: Dark Gifts (by turn), Trinkets, Hero & Anomaly"),
+                    ModEntry.Loc("Механики S15 (Стойкость, Цель, Воззвание) и карты вне Бестиария: Тир 7, Компаньоны, Призы, Квесты", "S15 keywords (Resilient, Mission, Invocation) & non-Bestiary cards: Tier 7, Buddies, Prizes, Quests"),
+                    ModEntry.Loc("Сезон 15: Хрономальная таверна (Х6 Малая и Х9 Ключевая), герой и аномалия", "Season 15: Timewarped Tavern (T6 Minor & T9 Major), Hero & Anomaly"),
                     ModEntry.Loc("Соперники лобби и визуальные столы (также при наведении на портрет слева)", "Lobby opponents & visual boards (also shown on leaderboard hover)"),
                     ModEntry.Loc("Личная история и статистика матчей Battlegrounds", "Personal Battlegrounds match history & stats")
                 };
@@ -2259,20 +2210,29 @@ namespace SpeedMod
 
         private static float DrawUniqueSubFilters(Rect viewRect, float scale, Vector2 mouse)
         {
-            string[] kinds = new string[] { "T7", "Buddy", "Prize", "Quest" };
+            string[] kinds = new string[] { "S15", "T7", "Buddy", "Prize", "Quest" };
             string[] labels = new string[] {
+                "S15",
                 ModEntry.Loc("Тир 7", "Tier 7"),
-                ModEntry.Loc("Компаньоны", "Buddies"),
+                ModEntry.Loc("Комп.", "Buddies"),
                 ModEntry.Loc("Призы", "Prizes"),
                 ModEntry.Loc("Квесты", "Quests")
             };
+            string[] tips = new string[] {
+                ModEntry.Loc("Карты пула с новыми механиками S15: Стойкость, Цель и Воззвание к стихиям", "Pool cards with Season 15 keywords: Resilient, Mission & Elemental Invocation"),
+                ModEntry.Loc("Существа 7-го тира таверны", "Tier 7 tavern minions"),
+                ModEntry.Loc("Компаньоны героев", "Hero Buddies"),
+                ModEntry.Loc("Призы Ярмарки Новолуния", "Darkmoon Prizes"),
+                ModEntry.Loc("Награды за квесты", "Quest Rewards")
+            };
             float gap = Mathf.Round(4f * scale);
-            float btnW = (viewRect.width - gap * 3f) / 4f;
+            float btnW = (viewRect.width - gap * 4f) / 5f;
             float btnH = Mathf.Round(22f * scale);
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < kinds.Length; i++)
             {
                 Rect r = new Rect(viewRect.x + i * (btnW + gap), viewRect.y, btnW, btnH);
+                if (r.Contains(mouse)) s_hoverTooltip = tips[i];
                 if (DrawMiniBtn(r, labels[i], r.Contains(mouse), s_uniqueKind == kinds[i], scale))
                 {
                     s_uniqueKind = kinds[i];
@@ -2298,15 +2258,14 @@ namespace SpeedMod
         private static float DrawSeasonSubFilters(Rect viewRect, float scale, Vector2 mouse)
         {
             string[] labels = new string[] {
-                ModEntry.Loc("Тёмный дар", "Dark Gifts"),
-                ModEntry.Loc("Аксессуары", "Trinkets"),
+                ModEntry.Loc("Хрономалия (Х6/Х9)", "Timewarped (T6/T9)"),
                 ModEntry.Loc("Герой / Аномалия", "Hero / Anomaly")
             };
             float gap = Mathf.Round(4f * scale);
-            float btnW = (viewRect.width - gap * 2f) / 3f;
+            float btnW = (viewRect.width - gap) / 2f;
             float btnH = Mathf.Round(22f * scale);
 
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 2; i++)
             {
                 Rect r = new Rect(viewRect.x + i * (btnW + gap), viewRect.y, btnW, btnH);
                 if (DrawMiniBtn(r, labels[i], r.Contains(mouse), s_seasonSubTab == i, scale))
@@ -2319,22 +2278,22 @@ namespace SpeedMod
             float extra = 0f;
             if (s_seasonSubTab == 0)
             {
-                string[] filterKeys = new string[] { "now", "early", "mid", "late", "any", "all" };
+                string[] filterKeys = new string[] { "auto", "minor", "major", "hp", "s15", "all" };
                 string[] filters = new string[] {
-                    ModEntry.Loc("Сейчас", "Now"),
-                    ModEntry.Loc("Х3–5", "T3–5"),
-                    ModEntry.Loc("Х4–8", "T4–8"),
-                    ModEntry.Loc("Х6+", "T6+"),
-                    ModEntry.Loc("Любой", "Any"),
+                    ModEntry.Loc("Авто", "Auto"),
+                    ModEntry.Loc("Х6", "T6"),
+                    ModEntry.Loc("Х9", "T9"),
+                    ModEntry.Loc("2-я Сила", "2nd HP"),
+                    "S15",
                     ModEntry.Loc("Все", "All")
                 };
                 string[] fTips = new string[] {
-                    ModEntry.Loc("Тёмные дары, доступные на текущем ходе матча (до 3-го хода — для старта на 3-м)", "Dark Gifts available on the current turn (before Turn 3 shows Turn 3 pool)"),
-                    ModEntry.Loc("Ранний темп: ходы 3–5 (Стойкость, Сродство, Меч/Щит, Рост, Свежий взгляд)", "Early tempo: Turns 3–5 (Fortitude, Affinity, Sword/Shield, Growth, Perspective)"),
-                    ModEntry.Loc("Мидгейм-разгон: ходы 4–9 (Шрамы, Объятия, Репликация, Золочение, Инкубация)", "Midgame scaling: Turns 4–9 (Scars, Embrace, Replication, Gilding, Incubation)"),
-                    ModEntry.Loc("Поздние и лейт-эффекты: с 5–12+ хода (Таресгоса, Слияние, Големантия, +1000 АТК)", "Late-game spikes: Turns 5–12+ (Tarecgosa, Amalgamation, Golemancy, Titanic +1000)"),
-                    ModEntry.Loc("Универсальные дары без ограничения хода (Двойник, Когти, Глубинная наст.)", "Any-turn gifts with no max turn cap (Doppelganger, Harpy's Talons, Sunken)"),
-                    ModEntry.Loc("Полный список всех 47 Тёмных даров сезона", "Full list of all 47 seasonal Dark Gifts")
+                    ModEntry.Loc("В матче: ходы 1–6 показывают Малую (Х6), ходы 7+ — Ключевую (Х9); вне матча — все карты", "In match: Turns 1–6 show Minor (T6), Turns 7+ show Major (T9); out of match shows all"),
+                    ModEntry.Loc("Малая хрономалия (6-й ход): существа, заклинания и 2-е силы героя за 1–2 Хронума", "Minor Timewarp (Turn 6): minions, spells & 2nd Hero Powers for 1–2 Chronum"),
+                    ModEntry.Loc("Ключевая хрономалия (9-й ход): сильные лейт-карты и готовые сборки за Хронум", "Major Timewarp (Turn 9): high-impact late-game cards & builds for Chronum"),
+                    ModEntry.Loc("Заклинания «Сила ...» (Х6), дающие 2-ю силу героя", "\"Power of ...\" spells (T6) granting a 2nd Hero Power"),
+                    ModEntry.Loc("Только новые карты Хрономальной таверны патча 37.2 (сезон 15)", "Only brand-new Patch 37.2 Season 15 Timewarped cards"),
+                    ModEntry.Loc("Полный список карт Хрономальной таверны (с учётом рас лобби в матче)", "All Timewarped Tavern cards (filtered to lobby tribes during a match)")
                 };
                 float cw = (viewRect.width - gap * 5f) / 6f;
                 float ch = Mathf.Round(20f * scale);
@@ -2342,9 +2301,9 @@ namespace SpeedMod
                 {
                     Rect cr = new Rect(viewRect.x + i * (cw + gap), viewRect.y + btnH + gap, cw, ch);
                     if (cr.Contains(mouse)) s_hoverTooltip = fTips[i];
-                    if (DrawMiniBtn(cr, filters[i], cr.Contains(mouse), s_darkGiftTurnFilter == filterKeys[i], scale))
+                    if (DrawMiniBtn(cr, filters[i], cr.Contains(mouse), s_timewarpFilter == filterKeys[i], scale))
                     {
-                        s_darkGiftTurnFilter = filterKeys[i];
+                        s_timewarpFilter = filterKeys[i];
                         s_scroll = Vector2.zero;
                     }
                 }
@@ -2455,7 +2414,7 @@ namespace SpeedMod
                     continue;
                 }
 
-                if (s_uniqueKind == "T7" && BgGameTracker.LobbyRaces.Count > 0 && u.Races != null && u.Races.Count > 0)
+                if ((s_uniqueKind == "T7" || s_uniqueKind == "S15") && BgGameTracker.LobbyRaces.Count > 0 && u.Races != null && u.Races.Count > 0)
                 {
                     bool raceMatch = false;
                     for (int r = 0; r < u.Races.Count; r++)
@@ -2478,7 +2437,16 @@ namespace SpeedMod
                 }
 
                 string meta = string.Empty;
-                if (u.Kind == "T7")
+                if (u.Kind == "S15")
+                {
+                    string kw = BgDataStore.FormatKeywords(u.Keywords);
+                    string rStr = BgDataStore.FormatRacesShort(u.Races);
+                    meta = (u.Tier > 0 ? ("T" + u.Tier) : "S15") +
+                        ((u.Atk > 0 || u.Hp > 0) ? (" · " + u.Atk + "/" + u.Hp) : "") +
+                        (!string.IsNullOrEmpty(kw) ? (" · " + kw) : "") +
+                        (!string.IsNullOrEmpty(rStr) ? (" · " + rStr) : "");
+                }
+                else if (u.Kind == "T7")
                 {
                     string rStr = u.Races != null && u.Races.Count > 0 ? BgDataStore.GetRaceShortRu(u.Races[0]) : ModEntry.Loc("Нейтр", "Neut");
                     meta = "T7 · " + u.Atk + "/" + u.Hp + " · " + rStr;
@@ -2531,47 +2499,85 @@ namespace SpeedMod
 
         private static float RenderSeason(float width, float scale, Vector2 mouse, bool measureOnly)
         {
-            if (s_seasonSubTab == 0) return RenderDarkGifts(width, scale, measureOnly);
-            if (s_seasonSubTab == 1) return RenderTrinkets(width, scale, measureOnly);
+            if (s_seasonSubTab == 0) return RenderTimewarped(width, scale, measureOnly);
             return RenderHeroAndAnomaly(width, scale, measureOnly);
         }
 
-        private static string GetDarkDiscoveryTierText(int turn)
+        private static string GetTimewarpBannerTitle()
         {
-            if (turn <= 3) return ModEntry.Loc("Ход 3: существа Тир 2 (кнопка 3 золота)", "Turn 3: Tier 2 minions (3 Gold button)");
-            if (turn == 4) return ModEntry.Loc("Ход 4: существа Тир 2–3", "Turn 4: Tier 2–3 minions");
-            if (turn == 5) return ModEntry.Loc("Ход 5: существа Тир 3 (открываются кличи/выбор)", "Turn 5: Tier 3 minions (Battlecry/Choose One unlock)");
-            if (turn == 6) return ModEntry.Loc("Ход 6: Тир 3–4 (+1 гарант вашей основной расы)", "Turn 6: Tier 3–4 (+1 guaranteed from your top tribe)");
-            if (turn == 7) return ModEntry.Loc("Ход 7: существа Тир 4", "Turn 7: Tier 4 minions");
-            if (turn == 8) return ModEntry.Loc("Ход 8: существа Тир 4–5", "Turn 8: Tier 4–5 minions");
-            if (turn == 9) return ModEntry.Loc("Ход 9: существа Тир 4–6", "Turn 9: Tier 4–6 minions");
-            return ModEntry.Loc("Ход ", "Turn ") + turn + ModEntry.Loc(": существа Тир 5–6 (+1 осн. расы)", ": Tier 5–6 minions (+1 top tribe)");
-        }
-
-        private static bool MatchesDarkGiftTurnFilter(BgDarkGiftEntry g, int effectiveTurn)
-        {
-            if (g == null) return false;
-            if (s_darkGiftTurnFilter == "all" || s_darkGiftTurnFilter == "Все") return true;
-            if (s_darkGiftTurnFilter == "now" || s_darkGiftTurnFilter == "Сейчас")
+            if (!BgGameTracker.InBgMatch)
             {
-                int minT = g.MinTurn > 0 ? g.MinTurn : 3;
-                int maxT = g.MaxTurn > 0 ? g.MaxTurn : 999;
-                return effectiveTurn >= minT && effectiveTurn <= maxT;
+                return ModEntry.Loc("Хрономальная таверна · Х6 Малая и Х9 Ключевая", "Timewarped Tavern · T6 Minor & T9 Major");
             }
-            if (s_darkGiftTurnFilter == "early")
-                return g.TurnGroup == "Ранние (3–5)" || g.TurnGroup == "Early (3–5)";
-            if (s_darkGiftTurnFilter == "mid")
-                return g.TurnGroup == "Мидгейм (4–8)" || g.TurnGroup == "Midgame (4–8)";
-            if (s_darkGiftTurnFilter == "late")
-                return g.TurnGroup == "Лейтгейм (6+)" || g.TurnGroup == "Late (6+)";
-            if (s_darkGiftTurnFilter == "any")
-                return g.TurnGroup == "Любой ход (3+)" || g.TurnGroup == "Any turn (3+)";
-            return true;
+            int turn = BgGameTracker.Turn;
+            if (turn < 6)
+            {
+                return ModEntry.Loc("Хрономальная таверна · Ход ", "Timewarped Tavern · Turn ") + turn +
+                    ModEntry.Loc(" -> Малая на Х6", " -> Minor on T6");
+            }
+            if (turn == 6)
+            {
+                return ModEntry.Loc("МАЛАЯ ХРОНОМАЛИЯ · Ход 6 (сейчас!)", "MINOR TIMEWARP · Turn 6 (Now!)");
+            }
+            if (turn < 9)
+            {
+                return ModEntry.Loc("Хрономальная таверна · Ход ", "Timewarped Tavern · Turn ") + turn +
+                    ModEntry.Loc(" -> Ключевая на Х9", " -> Major on T9");
+            }
+            if (turn == 9)
+            {
+                return ModEntry.Loc("КЛЮЧЕВАЯ ХРОНОМАЛИЯ · Ход 9 (сейчас!)", "MAJOR TIMEWARP · Turn 9 (Now!)");
+            }
+            return ModEntry.Loc("Хрономальная таверна · Ход ", "Timewarped Tavern · Turn ") + turn +
+                ModEntry.Loc(" (Х6 и Х9 пройдены)", " (T6 & T9 visited)");
         }
 
-        private static float RenderDarkGifts(float width, float scale, bool measureOnly)
+        private static string GetTimewarpBannerBody()
         {
-            List<BgDarkGiftEntry> list = BgDataStore.Db.DarkGifts;
+            if (!BgGameTracker.InBgMatch || BgGameTracker.Turn <= 6)
+            {
+                return ModEntry.Loc(
+                    "Х6 Малая: 5 карт за Хронум (1–2), вкл. «Сила ...» (2-я сила героя) · Х9 Ключевая · Без обновления/заморозки.",
+                    "T6 Minor: 5 cards for Chronum (1–2), incl. \"Power of ...\" (2nd Hero Power) · T9 Major · No Refresh/Freeze.");
+            }
+            return ModEntry.Loc(
+                "Х9 Ключевая: 5 мощных карт за Хронум (1–3) под ваш стол · Триплеты только из одинаковых хронокарт.",
+                "T9 Major: 5 build-tailored cards for Chronum (1–3) · Timewarped cards only triple with copies of themselves.");
+        }
+
+        private static bool MatchesTimewarpFilter(BgTimewarpEntry tw)
+        {
+            if (tw == null) return false;
+            if (s_timewarpFilter == "all") return true;
+            if (s_timewarpFilter == "minor") return tw.Turn <= 6 || string.Equals(tw.WarpTier, "Minor", StringComparison.OrdinalIgnoreCase);
+            if (s_timewarpFilter == "major") return tw.Turn >= 9 || string.Equals(tw.WarpTier, "Major", StringComparison.OrdinalIgnoreCase);
+            if (s_timewarpFilter == "hp") return string.Equals(tw.CardKind, "HeroPower", StringComparison.OrdinalIgnoreCase);
+            if (s_timewarpFilter == "s15") return tw.IsNewS15;
+            // "auto": in match show Minor on T1-6 and Major on T7+; out of match show all
+            if (!BgGameTracker.InBgMatch) return true;
+            if (BgGameTracker.Turn <= 6) return tw.Turn <= 6 || string.Equals(tw.WarpTier, "Minor", StringComparison.OrdinalIgnoreCase);
+            return tw.Turn >= 9 || string.Equals(tw.WarpTier, "Major", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool MatchesLobbyRaces(List<int> races)
+        {
+            if (BgGameTracker.LobbyRaces.Count == 0 || races == null || races.Count == 0)
+            {
+                return true;
+            }
+            for (int i = 0; i < races.Count; i++)
+            {
+                if (races[i] == 0 || races[i] == 26 || BgGameTracker.LobbyRaces.Contains(races[i]))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static float RenderTimewarped(float width, float scale, bool measureOnly)
+        {
+            List<BgTimewarpEntry> list = BgDataStore.Db.Timewarped;
             float y = 0f;
             float pad = Mathf.Round(8f * scale);
 
@@ -2579,14 +2585,9 @@ namespace SpeedMod
             s_bodyStyle.fontSize = Mathf.RoundToInt(10.5f * scale);
             s_mutedStyle.fontSize = Mathf.RoundToInt(10f * scale);
 
-            int curTurn = BgGameTracker.InBgMatch && BgGameTracker.Turn > 0 ? BgGameTracker.Turn : 3;
-            int effectiveTurn = Math.Max(3, curTurn);
-
-            // Live Dark Discovery tier helper banner
-            string bannerTitle = BgGameTracker.InBgMatch
-                ? (ModEntry.Loc("Тёмное открытие · Ход ", "Dark Discovery · Turn ") + BgGameTracker.Turn + (BgGameTracker.Turn < 3 ? ModEntry.Loc(" (откроется на 3-м)", " (unlocks on Turn 3)") : ""))
-                : ModEntry.Loc("Тёмное открытие · Старт с 3-го хода", "Dark Discovery · Unlocks Turn 3");
-            string bannerBody = GetDarkDiscoveryTierText(effectiveTurn);
+            // Live Season 15 Timewarped Tavern turn helper banner
+            string bannerTitle = GetTimewarpBannerTitle();
+            string bannerBody = GetTimewarpBannerBody();
             float bh1 = s_sectionStyle.CalcHeight(new GUIContent(bannerTitle), width - pad * 2f);
             float bh2 = s_bodyStyle.CalcHeight(new GUIContent(bannerBody), width - pad * 2f);
             float bCardH = pad * 2f + bh1 + bh2 + 4f;
@@ -2600,30 +2601,52 @@ namespace SpeedMod
             y += bCardH + Mathf.Round(6f * scale);
 
             int shown = 0;
+            int nonActiveShown = 0;
+            bool truncated = false;
+            const int MaxNonActiveShown = 90;
+
             for (int pass = 0; pass < 2; pass++)
             {
                 bool activePass = (pass == 0);
                 for (int i = 0; i < list.Count; i++)
                 {
-                    BgDarkGiftEntry g = list[i];
-                    if (g.NameRu != null && g.NameRu.IndexOf("[DNT]", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                    bool isActive = BgGameTracker.ActiveDarkGiftCardIds.Contains(g.CardId);
+                    BgTimewarpEntry tw = list[i];
+                    bool isActive = BgGameTracker.ActiveTimewarpCardIds.Contains(tw.CardId);
                     if (isActive != activePass) continue;
 
-                    if (!activePass && !MatchesDarkGiftTurnFilter(g, effectiveTurn))
+                    if (!activePass)
                     {
-                        continue;
+                        if (!MatchesTimewarpFilter(tw) || !MatchesLobbyRaces(tw.Races))
+                        {
+                            continue;
+                        }
+                        if (nonActiveShown >= MaxNonActiveShown)
+                        {
+                            truncated = true;
+                            continue;
+                        }
+                        nonActiveShown++;
                     }
 
                     shown++;
-                    string win = BgDataStore.FormatDarkGiftTurnWindow(g);
-                    string grp = !string.IsNullOrEmpty(g.TurnGroup) ? g.TurnGroup : g.Category;
-                    string header = (isActive ? ModEntry.Loc("[АКТИВЕН] ", "[ACTIVE] ") : "") + "[" + win + "] " + g.NameRu + " · " + grp;
-                    string metaLine = (!string.IsNullOrEmpty(g.RestrictionRu) ? (ModEntry.Loc("Условие: ", "Req: ") + g.RestrictionRu) : "") +
-                        (!string.IsNullOrEmpty(g.SynergyTip) ? ((!string.IsNullOrEmpty(g.RestrictionRu) ? " · " : ModEntry.Loc("Синергия: ", "Synergy: ")) + g.SynergyTip) : "");
+                    string win = BgDataStore.FormatWarpShort(tw);
+                    string header = (isActive ? ModEntry.Loc("[АКТИВНА] ", "[ACTIVE] ") : "") +
+                        "[" + win + "] " + tw.NameRu +
+                        (tw.IsNewS15 ? " [S15]" : "") +
+                        (tw.AvgPlacement > 0f ? (ModEntry.Loc(" · Ср. ", " · Avg ") + tw.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture)) : "");
+
+                    string races = BgDataStore.FormatRacesShort(tw.Races);
+                    string kw = BgDataStore.FormatKeywords(tw.Keywords);
+                    StringBuilder metaSb = new StringBuilder();
+                    metaSb.Append(BgDataStore.FormatCardKind(tw.CardKind));
+                    if (tw.Atk > 0 || tw.Hp > 0) metaSb.Append(" · ").Append(tw.Atk).Append("/").Append(tw.Hp);
+                    if (!string.IsNullOrEmpty(races)) metaSb.Append(" · ").Append(races);
+                    if (!string.IsNullOrEmpty(kw)) metaSb.Append(" · ").Append(kw);
+                    if (tw.DataPoints > 0) metaSb.Append(ModEntry.Loc(" · Игр: ", " · Games: ")).Append(tw.DataPoints);
+                    string metaLine = metaSb.ToString();
 
                     float h1 = s_sectionStyle.CalcHeight(new GUIContent(header), width - pad * 2f);
-                    float h2 = s_bodyStyle.CalcHeight(new GUIContent(g.TextRu), width - pad * 2f);
+                    float h2 = !string.IsNullOrEmpty(tw.TextRu) ? s_bodyStyle.CalcHeight(new GUIContent(tw.TextRu), width - pad * 2f) : 0f;
                     float h3 = metaLine.Length > 0 ? s_mutedStyle.CalcHeight(new GUIContent(metaLine), width - pad * 2f) : 0f;
                     float cardH = pad * 2f + h1 + h2 + h3 + 6f;
 
@@ -2633,9 +2656,12 @@ namespace SpeedMod
                         GUI.DrawTexture(box, isActive ? s_cardHighlightBg : s_cardBg, ScaleMode.StretchToFill, true);
                         s_sectionStyle.normal.textColor = isActive
                             ? new Color(0.32f, 0.85f, 0.55f, 1f)
-                            : new Color(0.86f, 0.62f, 0.98f, 1f);
+                            : (tw.IsNewS15 ? new Color(0.50f, 0.82f, 1f, 1f) : new Color(0.96f, 0.84f, 0.51f, 1f));
                         GUI.Label(new Rect(pad, y + pad, width - pad * 2f, h1), header, s_sectionStyle);
-                        GUI.Label(new Rect(pad, y + pad + h1 + 2f, width - pad * 2f, h2), g.TextRu, s_bodyStyle);
+                        if (h2 > 0f)
+                        {
+                            GUI.Label(new Rect(pad, y + pad + h1 + 2f, width - pad * 2f, h2), tw.TextRu, s_bodyStyle);
+                        }
                         if (h3 > 0f)
                         {
                             GUI.Label(new Rect(pad, y + pad + h1 + h2 + 4f, width - pad * 2f, h3), metaLine, s_mutedStyle);
@@ -2646,78 +2672,24 @@ namespace SpeedMod
                 }
             }
 
-            if (shown == 0 && !measureOnly)
+            if (truncated)
             {
-                GUI.Label(new Rect(0, y, width, 28), ModEntry.Loc("Нет Тёмных даров под выбранный фильтр ходов.", "No Dark Gifts match this turn filter."), s_mutedStyle);
-                y += 30f;
-            }
-            return y;
-        }
-
-        private static float RenderTrinkets(float width, float scale, bool measureOnly)
-        {
-            List<BgTrinketEntry> list = BgDataStore.Db.Trinkets;
-            float y = 0f;
-            float pad = Mathf.Round(8f * scale);
-
-            s_sectionStyle.fontSize = Mathf.RoundToInt(11.5f * scale);
-            s_bodyStyle.fontSize = Mathf.RoundToInt(10.5f * scale);
-            s_mutedStyle.fontSize = Mathf.RoundToInt(10f * scale);
-
-            int shown = 0;
-            for (int pass = 0; pass < 2; pass++)
-            {
-                bool activePass = (pass == 0);
-                for (int i = 0; i < list.Count; i++)
+                string note = ModEntry.Loc("Показаны топ-90 карт (полный поиск — в Справочнике БГ лаунчера).", "Showing top 90 cards (use Launcher BG Reference for full search).");
+                float nh = s_mutedStyle.CalcHeight(new GUIContent(note), width - pad * 2f) + 6f;
+                if (!measureOnly)
                 {
-                    BgTrinketEntry tr = list[i];
-                    bool isActive = BgGameTracker.ActiveTrinketCardIds.Contains(tr.CardId);
-                    if (isActive != activePass) continue;
-                    if (!isActive && tr.AvgPlacement <= 0f && string.IsNullOrEmpty(tr.Tip)) continue;
-
-                    if (!isActive && BgGameTracker.LobbyRaces.Count > 0 && tr.Tribes != null && tr.Tribes.Count > 0)
-                    {
-                        bool ok = false;
-                        for (int r = 0; r < tr.Tribes.Count; r++)
-                        {
-                            if (tr.Tribes[r] == 0 || BgGameTracker.LobbyRaces.Contains(tr.Tribes[r]))
-                            {
-                                ok = true;
-                                break;
-                            }
-                        }
-                        if (!ok) continue;
-                    }
-
-                    shown++;
-                    if (shown > 65 && !isActive) break;
-
-                    string header = (isActive ? ModEntry.Loc("[АКТИВЕН] ", "[ACTIVE] ") : "") + tr.NameRu +
-                        (tr.AvgPlacement > 0f ? (ModEntry.Loc(" · Ср. ", " · Avg ") + tr.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture)) : "") +
-                        (tr.PickRate > 0f ? (" (" + (tr.PickRate * 100f).ToString("0", CultureInfo.InvariantCulture) + "%)") : "");
-
-                    float h1 = s_sectionStyle.CalcHeight(new GUIContent(header), width - pad * 2f);
-                    float h2 = s_bodyStyle.CalcHeight(new GUIContent(tr.TextRu), width - pad * 2f);
-                    float h3 = !string.IsNullOrEmpty(tr.Tip) ? s_mutedStyle.CalcHeight(new GUIContent(tr.Tip), width - pad * 2f) : 0f;
-                    float cardH = pad * 2f + h1 + h2 + h3 + 6f;
-
-                    if (!measureOnly)
-                    {
-                        Rect box = new Rect(0f, y, width, cardH);
-                        GUI.DrawTexture(box, isActive ? s_cardHighlightBg : s_cardBg, ScaleMode.StretchToFill, true);
-                        s_sectionStyle.normal.textColor = isActive
-                            ? new Color(0.32f, 0.85f, 0.55f, 1f)
-                            : new Color(0.96f, 0.84f, 0.51f, 1f);
-                        GUI.Label(new Rect(pad, y + pad, width - pad * 2f, h1), header, s_sectionStyle);
-                        GUI.Label(new Rect(pad, y + pad + h1 + 2f, width - pad * 2f, h2), tr.TextRu, s_bodyStyle);
-                        if (h3 > 0f)
-                        {
-                            GUI.Label(new Rect(pad, y + pad + h1 + h2 + 4f, width - pad * 2f, h3), tr.Tip, s_mutedStyle);
-                        }
-                    }
-
-                    y += cardH + Mathf.Round(5f * scale);
+                    GUI.Label(new Rect(pad, y, width - pad * 2f, nh), note, s_mutedStyle);
                 }
+                y += nh;
+            }
+
+            if (shown == 0)
+            {
+                if (!measureOnly)
+                {
+                    GUI.Label(new Rect(0, y, width, 28), ModEntry.Loc("Нет карт Хрономалии под выбранный фильтр. Обновите базу БГ в лаунчере.", "No Timewarped cards match this filter. Update BG DB in Launcher."), s_mutedStyle);
+                }
+                y += 30f;
             }
             return y;
         }
@@ -3274,6 +3246,18 @@ namespace SpeedMod
             object val;
             if (dict == null || !dict.TryGetValue(key, out val) || val == null) return def;
             return AsInt(val, def);
+        }
+
+        public static bool GetBool(Dictionary<string, object> dict, string key)
+        {
+            object val;
+            if (dict == null || !dict.TryGetValue(key, out val) || val == null) return false;
+            if (val is bool) return (bool)val;
+            if (val is int) return (int)val != 0;
+            if (val is long) return (long)val != 0L;
+            if (val is double) return Math.Abs((double)val) > 0.0001;
+            string s = val as string;
+            return s != null && (string.Equals(s, "true", StringComparison.OrdinalIgnoreCase) || s == "1");
         }
 
         public static float GetFloat(Dictionary<string, object> dict, string key, float def)

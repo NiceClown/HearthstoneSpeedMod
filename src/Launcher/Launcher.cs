@@ -434,7 +434,7 @@ namespace SpeedModLauncher
             _openBgBrowserButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _openBgBrowserButton.Click += delegate { OpenBgBrowser(); };
             _statusCard.Controls.Add(_openBgBrowserButton);
-            _toolTip.SetToolTip(_openBgBrowserButton, "Открыть справочник компов, Тёмного дара, аксессуаров, уникальных карт и истории БГ");
+            _toolTip.SetToolTip(_openBgBrowserButton, "Открыть справочник компов, Хрономальной таверны, механик S15, уникальных карт и истории БГ");
 
             _updateBgButton.Text = "Обновить базу БГ";
             _updateBgButton.Style = ButtonStyle.Subtle;
@@ -616,7 +616,7 @@ namespace SpeedModLauncher
             _showBgHelperToggle.Size = new Size(164, 24);
             _showBgHelperToggle.CheckedChanged += delegate { ApplyQuickControlChange(); };
             _controlsCard.Controls.Add(_showBgHelperToggle);
-            _toolTip.SetToolTip(_showBgHelperToggle, "Включить оверлей Battlegrounds (выбор героя, компы, Тёмный дар, столы соперников, кнопка BG / F6)");
+            _toolTip.SetToolTip(_showBgHelperToggle, "Включить оверлей Battlegrounds (выбор героя, компы, Хрономальная таверна, столы соперников, кнопка BG / F6)");
 
             _showStatusToggle.Text = "Статус в игре";
             _showStatusToggle.Location = new Point(682, 96);
@@ -776,8 +776,8 @@ namespace SpeedModLauncher
                 "Extract or download clean vanilla Assembly-CSharp.dll from CASC with MD5 verification"));
             _openBgBrowserButton.Text = Loc.T("Справочник БГ", "BG Reference");
             _toolTip.SetToolTip(_openBgBrowserButton, Loc.T(
-                "Открыть справочник компов, Тёмного дара, аксессуаров, уникальных карт и истории БГ",
-                "Open Battlegrounds comps, Dark Gifts, trinkets, unique cards & match history browser"));
+                "Открыть справочник компов, Хрономальной таверны, механик S15, уникальных карт и истории БГ",
+                "Open Battlegrounds comps, Timewarped Tavern, S15 mechanics, unique cards & match history browser"));
             _updateBgButton.Text = Loc.T("Обновить базу БГ", "Update BG DB");
             _toolTip.SetToolTip(_updateBgButton, Loc.T(
                 "Скачать свежие данные БГ с HearthstoneJSON, Firestone и HSReplay",
@@ -809,8 +809,8 @@ namespace SpeedModLauncher
                 "Show/hide draggable speed & BG mini-overlay on top of Hearthstone"));
             _showBgHelperToggle.Text = Loc.T("Помощник БГ", "BG Assistant");
             _toolTip.SetToolTip(_showBgHelperToggle, Loc.T(
-                "Включить оверлей Battlegrounds (выбор героя, компы, Тёмный дар, столы соперников, кнопка BG / F6)",
-                "Enable Battlegrounds overlay (hero picker, meta comps, Dark Gifts, opponent boards, BG / F6)"));
+                "Включить оверлей Battlegrounds (выбор героя, компы, Хрономальная таверна, столы соперников, кнопка BG / F6)",
+                "Enable Battlegrounds overlay (hero picker, meta comps, Timewarped Tavern, opponent boards, BG / F6)"));
             _showStatusToggle.Text = Loc.T("Статус в игре", "In-game status");
             _toolTip.SetToolTip(_showStatusToggle, Loc.T(
                 "Показывать всплывающие уведомления о скорости и переподключении в игре",
@@ -2270,9 +2270,9 @@ namespace SpeedModLauncher
             }
 
             _bgSummaryLabel.Text = string.Format(CultureInfo.InvariantCulture,
-                Loc.T("База БГ: {0} компов · {1} Тёмных даров · {2} уник. карт · {3} героев",
-                      "BG Database: {0} comps · {1} Dark Gifts · {2} unique · {3} heroes"),
-                _bgDb.Comps.Count, _bgDb.DarkGifts.Count, _bgDb.UniqueCards.Count, _bgDb.Heroes.Count);
+                Loc.T("База БГ: {0} компов · {1} карт Хрономалии · {2} уник. · {3} героев",
+                      "BG Database: {0} comps · {1} Timewarped · {2} unique · {3} heroes"),
+                _bgDb.Comps.Count, _bgDb.Timewarped.Count, _bgDb.UniqueCards.Count, _bgDb.Heroes.Count);
             _bgSummaryLabel.ForeColor = Theme.Green;
         }
 

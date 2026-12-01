@@ -29,7 +29,7 @@ namespace SpeedModCore
         public string CardId;
         public int DbfId;
         public string NameRu;
-        public string Kind; // T7, Buddy, Prize, Quest
+        public string Kind; // T7, Buddy, Prize, Quest, S15
         public int Tier;
         public int Atk;
         public int Hp;
@@ -37,6 +37,7 @@ namespace SpeedModCore
         public string OwnerHeroCardId;
         public string OwnerHeroNameRu;
         public string TextRu;
+        public string Keywords; // "", or comma-separated: Resilient, Mission, Invocation
         public float AvgPlacement;
     }
 
@@ -71,32 +72,23 @@ namespace SpeedModCore
         public string HowToPlay;
     }
 
-    public sealed class BgDarkGiftEntry
+    public sealed class BgTimewarpEntry
     {
         public string CardId;
         public int DbfId;
         public string NameRu;
         public string TextRu;
-        public string Category;
-        public string SynergyTip;
-        public int MinTurn;
-        public int MaxTurn;       // 0 = без ограничения (до конца матча)
-        public string TurnGroup;  // "Ранние (3–5)", "Мидгейм (4–8)", "Лейтгейм (6+)", "Любой ход (3+)"
-        public string RestrictionRu;
-    }
-
-    public sealed class BgTrinketEntry
-    {
-        public string CardId;
-        public int DbfId;
-        public string NameRu;
-        public string TextRu;
-        public string TrinketType; // Lesser / Greater / ""
-        public List<int> Tribes = new List<int>();
+        public string WarpTier;    // "Minor" (T6, techLevel <= 3) or "Major" (T9, techLevel >= 5)
+        public int Turn;           // 6 or 9
+        public int Cost;           // Chronum cost (1, 2, or 3)
+        public string CardKind;    // "Minion", "Spell", "HeroPower"
+        public int Atk;
+        public int Hp;
+        public List<int> Races = new List<int>();
+        public bool IsNewS15;      // true for BG37_*
+        public string Keywords;    // "", or comma-separated: Resilient, Mission, Invocation
         public float AvgPlacement;
-        public float PickRate;
         public int DataPoints;
-        public string Tip;
     }
 
     public sealed class BgAnomalyEntry
@@ -117,8 +109,7 @@ namespace SpeedModCore
         public List<BgCompEntry> Comps = new List<BgCompEntry>();
         public List<BgUniqueCardEntry> UniqueCards = new List<BgUniqueCardEntry>();
         public List<BgCardRef> CardRefs = new List<BgCardRef>();
-        public List<BgDarkGiftEntry> DarkGifts = new List<BgDarkGiftEntry>();
-        public List<BgTrinketEntry> Trinkets = new List<BgTrinketEntry>();
+        public List<BgTimewarpEntry> Timewarped = new List<BgTimewarpEntry>();
         public List<BgAnomalyEntry> Anomalies = new List<BgAnomalyEntry>();
     }
 
@@ -139,7 +130,7 @@ namespace SpeedModCore
     }
 
     /// <summary>
-    /// Aggregates free public Hearthstone Battlegrounds data (HearthstoneJSON ruRU,
+    /// Aggregates free public Hearthstone Battlegrounds data (HearthstoneJSON enUS/ruRU,
     /// Firestone static stats/strategies, HSReplay guides/comps) into SpeedMod.bgdata.json.
     /// Zero external dependencies; C# 5 compatible.
     /// </summary>
@@ -150,12 +141,9 @@ namespace SpeedModCore
         private const string UrlFirestoneHero100 = "https://static.zerotoheroes.com/api/bgs/hero-stats/mmr-100/last-patch/overview-from-hourly.gz.json";
         private const string UrlFirestoneHeroStrat = "https://static.zerotoheroes.com/hearthstone/data/battlegrounds-strategies/bgs-hero-strategies.gz.json";
         private const string UrlFirestoneCompStats = "https://static.zerotoheroes.com/api/bgs/comp-stats/last-patch/overview-from-hourly.gz.json";
-        private const string UrlFirestoneTrinketStats = "https://static.zerotoheroes.com/api/bgs/trinket-stats/last-patch/overview-from-hourly.gz.json";
-        private const string UrlFirestoneTrinketStrat = "https://static.zerotoheroes.com/hearthstone/data/battlegrounds-strategies/bgs-trinket-strategies.gz.json";
         private const string UrlFirestoneCardStats = "https://static.zerotoheroes.com/api/bgs/card-stats/last-patch/overview-from-hourly.gz.json";
         private const string UrlHsReplayComps = "https://hsreplay.net/api/v1/battlegrounds/comp_guides/";
         private const string UrlHsReplayHeroes = "https://hsreplay.net/api/v1/battlegrounds/hero_guides/";
-        private const string UrlHsReplayTrinkets = "https://hsreplay.net/api/v1/battlegrounds/trinket_guides/";
         private const string UrlHsReplayAnomalies = "https://hsreplay.net/api/v1/battlegrounds/anomaly_guides/";
 
         public static string GetCacheBgDataPath()
@@ -195,7 +183,14 @@ namespace SpeedModCore
                 }
 
                 TimeSpan age = DateTime.UtcNow - File.GetLastWriteTimeUtc(path);
-                return age.TotalHours >= maxAgeHours || new FileInfo(path).Length < 2048;
+                if (age.TotalHours >= maxAgeHours || new FileInfo(path).Length < 2048)
+                {
+                    return true;
+                }
+
+                // Force refresh if a pre-Season 15 schema file (without Timewarped) is cached on disk.
+                string content = File.ReadAllText(path, Encoding.UTF8);
+                return content.IndexOf("\"Timewarped\"", StringComparison.Ordinal) < 0;
             }
             catch
             {
@@ -221,7 +216,7 @@ namespace SpeedModCore
             }
 
             report(25);
-            write(Loc.T("Разбор карт, героев, уникальных карт и Тёмных даров...", "Parsing cards, heroes, unique cards and Dark Gifts..."));
+            write(Loc.T("Разбор карт, героев, Хрономальной таверны и механик S15...", "Parsing cards, heroes, Timewarped Tavern and S15 mechanics..."));
             List<object> rawCards = MiniJson.Parse(cardsJson) as List<object>;
             if (rawCards == null || rawCards.Count == 0)
             {
@@ -231,7 +226,7 @@ namespace SpeedModCore
             BgDatabase db = new BgDatabase();
             db.UpdatedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
             db.Locale = locale;
-            db.SeasonLabel = Loc.T("Тёмный дар (BG36+)", "Dark Gifts (BG36+)");
+            db.SeasonLabel = Loc.T("Искажённая Империя (S15)", "Warped Empire (S15)");
 
             Dictionary<int, Dictionary<string, object>> cardByDbf = new Dictionary<int, Dictionary<string, object>>();
             Dictionary<string, Dictionary<string, object>> cardById = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
@@ -239,8 +234,7 @@ namespace SpeedModCore
             Dictionary<int, BgHeroEntry> heroByDbf = new Dictionary<int, BgHeroEntry>();
             Dictionary<string, BgHeroEntry> heroByCardId = new Dictionary<string, BgHeroEntry>(StringComparer.OrdinalIgnoreCase);
             Dictionary<int, BgHeroEntry> heroByBuddyDbf = new Dictionary<int, BgHeroEntry>();
-            Dictionary<string, BgTrinketEntry> trinketByCardId = new Dictionary<string, BgTrinketEntry>(StringComparer.OrdinalIgnoreCase);
-            Dictionary<int, BgTrinketEntry> trinketByDbf = new Dictionary<int, BgTrinketEntry>();
+            Dictionary<string, BgTimewarpEntry> timewarpById = new Dictionary<string, BgTimewarpEntry>(StringComparer.OrdinalIgnoreCase);
             Dictionary<int, BgAnomalyEntry> anomalyByDbf = new Dictionary<int, BgAnomalyEntry>();
             Dictionary<int, BgCardRef> cardRefByDbf = new Dictionary<int, BgCardRef>();
             Dictionary<string, BgCardRef> cardRefById = new Dictionary<string, BgCardRef>(StringComparer.OrdinalIgnoreCase);
@@ -308,7 +302,7 @@ namespace SpeedModCore
                 }
             }
 
-            // Second pass: Unique Non-Bestiary Cards, Dark Gifts, Trinkets, Anomalies, CardRefs
+            // Second pass: Timewarped Tavern, Unique/S15 Cards, Anomalies, CardRefs
             for (int i = 0; i < rawCards.Count; i++)
             {
                 Dictionary<string, object> c = rawCards[i] as Dictionary<string, object>;
@@ -329,50 +323,62 @@ namespace SpeedModCore
                 string textRu = CleanCardText(MiniJson.GetStr(c, "text"));
                 int techLevel = MiniJson.GetInt(c, "techLevel", 0);
                 bool isGoldenDup = MiniJson.GetInt(c, "battlegroundsNormalDbfId", 0) > 0;
+                bool isPoolMinion = MiniJson.GetBool(c, "isBattlegroundsPoolMinion");
+                bool isPoolSpell = MiniJson.GetBool(c, "isBattlegroundsPoolSpell");
+                bool isTimewarp = MiniJson.GetInt(c, "battlegroundsTimewarpCard", 0) > 0 &&
+                                  !isGoldenDup &&
+                                  !string.Equals(ctype, "ENCHANTMENT", StringComparison.OrdinalIgnoreCase) &&
+                                  !string.IsNullOrEmpty(nameRu) &&
+                                  nameRu.IndexOf("[DNT]", StringComparison.OrdinalIgnoreCase) < 0;
 
-                // CardRefs for resolving names in Comps & Opponent Boards (NOT shown as a Bestiary clone).
-                if (MiniJson.GetBool(c, "isBattlegroundsPoolMinion") ||
-                    MiniJson.GetBool(c, "isBattlegroundsPoolSpell") ||
+                // CardRefs for resolving names in Comps & Opponent Boards (includes Timewarped cards).
+                if (isPoolMinion ||
+                    isPoolSpell ||
                     MiniJson.GetBool(c, "battlegroundsHero") ||
+                    isTimewarp ||
                     (cid.StartsWith("BG", StringComparison.OrdinalIgnoreCase) && techLevel > 0 && !isGoldenDup && ctype == "MINION"))
                 {
                     AddCardRef(db, cardRefByDbf, cardRefById, dbf, cid, nameRu, techLevel);
                 }
 
-                // Dark Gifts (season mechanic: BG36_MidGameEffect*, non-enchantment, skip [DNT])
-                if (cid.StartsWith("BG36_MidGameEffect", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(ctype, "ENCHANTMENT", StringComparison.OrdinalIgnoreCase) &&
-                    !isGoldenDup && !string.IsNullOrEmpty(nameRu) &&
-                    cid != "BG36_MidGameEffect_010" &&
-                    nameRu.IndexOf("[DNT]", StringComparison.OrdinalIgnoreCase) < 0)
+                // Timewarped Tavern (Season 15: Warped Empire — Minor T6 [techLevel 3] / Major T9 [techLevel 5])
+                if (isTimewarp && !timewarpById.ContainsKey(cid))
                 {
-                    BgDarkGiftEntry dg = new BgDarkGiftEntry();
-                    dg.CardId = cid;
-                    dg.DbfId = dbf;
-                    dg.NameRu = nameRu;
-                    dg.TextRu = textRu;
-                    dg.Category = ClassifyDarkGift(textRu);
-                    dg.SynergyTip = BuildDarkGiftSynergyTip(textRu);
-                    ApplyDarkGiftTurnMetadata(dg);
-                    db.DarkGifts.Add(dg);
+                    BgTimewarpEntry tw = new BgTimewarpEntry();
+                    tw.CardId = cid;
+                    tw.DbfId = dbf;
+                    tw.NameRu = nameRu;
+                    tw.TextRu = textRu;
+                    bool isMinor = techLevel <= 3;
+                    tw.WarpTier = isMinor ? "Minor" : "Major";
+                    tw.Turn = isMinor ? 6 : 9;
+                    tw.Cost = MiniJson.GetInt(c, "cost", 1);
+                    if (cid.IndexOf("HeroPowerSpell", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        tw.CardKind = "HeroPower";
+                    }
+                    else if (string.Equals(ctype, "BATTLEGROUND_SPELL", StringComparison.OrdinalIgnoreCase))
+                    {
+                        tw.CardKind = "Spell";
+                    }
+                    else
+                    {
+                        tw.CardKind = "Minion";
+                    }
+                    tw.Atk = MiniJson.GetInt(c, "attack", 0);
+                    tw.Hp = MiniJson.GetInt(c, "health", 0);
+                    tw.Races = ParseCardRaces(c);
+                    tw.IsNewS15 = cid.StartsWith("BG37_", StringComparison.OrdinalIgnoreCase);
+                    tw.Keywords = DetectSeason15Keywords(cid, textRu);
+                    if (tw.Races.Count == 0 && tw.Keywords.IndexOf("Invocation", StringComparison.Ordinal) >= 0)
+                    {
+                        tw.Races.Add(18);
+                    }
+                    db.Timewarped.Add(tw);
+                    timewarpById[cid] = tw;
                 }
 
-                // Trinkets
-                if (string.Equals(ctype, "BATTLEGROUND_TRINKET", StringComparison.OrdinalIgnoreCase) &&
-                    !isGoldenDup && !string.IsNullOrEmpty(nameRu) && !trinketByCardId.ContainsKey(cid))
-                {
-                    BgTrinketEntry tr = new BgTrinketEntry();
-                    tr.CardId = cid;
-                    tr.DbfId = dbf;
-                    tr.NameRu = nameRu;
-                    tr.TextRu = textRu;
-                    tr.Tribes = ParseCardRaces(c);
-                    db.Trinkets.Add(tr);
-                    trinketByCardId[cid] = tr;
-                    trinketByDbf[dbf] = tr;
-                }
-
-                // Anomalies
+                // Anomalies (reference for legacy/special events)
                 if (string.Equals(ctype, "BATTLEGROUND_ANOMALY", StringComparison.OrdinalIgnoreCase) &&
                     !isGoldenDup && !string.IsNullOrEmpty(nameRu) && !anomalyByDbf.ContainsKey(dbf))
                 {
@@ -385,10 +391,14 @@ namespace SpeedModCore
                     anomalyByDbf[dbf] = an;
                 }
 
-                // Unique Non-Bestiary Cards: T7, Buddies, Darkmoon Prizes, Quest Rewards
+                // Unique & Season 15 Keyword Cards: T7, Buddies, Darkmoon Prizes, Quest Rewards, S15 pool keywords
                 if (!isGoldenDup && !string.Equals(ctype, "ENCHANTMENT", StringComparison.OrdinalIgnoreCase) &&
                     !string.IsNullOrEmpty(nameRu) && !uniqueById.ContainsKey(cid))
                 {
+                    string s15Keywords = (isPoolMinion || isPoolSpell || techLevel == 7)
+                        ? DetectSeason15Keywords(cid, textRu)
+                        : string.Empty;
+
                     string kind = null;
                     if (string.Equals(ctype, "MINION", StringComparison.OrdinalIgnoreCase) && techLevel == 7)
                     {
@@ -407,6 +417,10 @@ namespace SpeedModCore
                     {
                         kind = "Quest";
                     }
+                    else if ((isPoolMinion || isPoolSpell) && !string.IsNullOrEmpty(s15Keywords))
+                    {
+                        kind = "S15";
+                    }
 
                     if (kind != null)
                     {
@@ -420,6 +434,11 @@ namespace SpeedModCore
                         u.Hp = MiniJson.GetInt(c, "health", 0);
                         u.Races = ParseCardRaces(c);
                         u.TextRu = textRu;
+                        u.Keywords = s15Keywords;
+                        if (u.Races.Count == 0 && s15Keywords.IndexOf("Invocation", StringComparison.Ordinal) >= 0)
+                        {
+                            u.Races.Add(18);
+                        }
 
                         if (kind == "Buddy")
                         {
@@ -459,26 +478,14 @@ namespace SpeedModCore
             }
 
             report(55);
-            write(Loc.T("Загрузка стратегий героев и тринкетов (Firestone)...", "Downloading hero & trinket strategies (Firestone)..."));
+            write(Loc.T("Загрузка стратегий героев (Firestone)...", "Downloading hero strategies (Firestone)..."));
             string heroStratJson = TryHttpGet(UrlFirestoneHeroStrat, 12000, write, "Firestone hero-strategies");
             if (!string.IsNullOrEmpty(heroStratJson))
             {
                 MergeFirestoneHeroStrategies(heroStratJson, heroByCardId);
             }
 
-            string trinketStatsJson = TryHttpGet(UrlFirestoneTrinketStats, 12000, write, "Firestone trinket-stats");
-            if (!string.IsNullOrEmpty(trinketStatsJson))
-            {
-                MergeFirestoneTrinketStats(trinketStatsJson, trinketByCardId);
-            }
-
-            string trinketStratJson = TryHttpGet(UrlFirestoneTrinketStrat, 12000, write, "Firestone trinket-strategies");
-            if (!string.IsNullOrEmpty(trinketStratJson))
-            {
-                MergeFirestoneTrinketStrategies(trinketStratJson, trinketByCardId);
-            }
-
-            report(70);
+            report(68);
             write(Loc.T("Загрузка компов и гайдов (HSReplay + Firestone)...", "Downloading comps & guides (HSReplay + Firestone)..."));
             string compsJson = TryHttpGet(UrlHsReplayComps, 12000, write, "HSReplay comp_guides");
             if (!string.IsNullOrEmpty(compsJson))
@@ -486,23 +493,13 @@ namespace SpeedModCore
                 MergeHsReplayComps(compsJson, db, nameRuByDbf, cardByDbf, cardRefByDbf, cardRefById);
             }
 
-            string compStatsJson = TryHttpGet(UrlFirestoneCompStats, 12000, write, "Firestone comp-stats");
-            if (!string.IsNullOrEmpty(compStatsJson))
-            {
-                MergeFirestoneCompStats(compStatsJson, db.Comps);
-            }
+            FetchAndMergeFirestoneCompStats(db.Comps, 25000, write);
 
             report(82);
             string hsHeroGuides = TryHttpGet(UrlHsReplayHeroes, 12000, write, "HSReplay hero_guides");
             if (!string.IsNullOrEmpty(hsHeroGuides))
             {
                 MergeHsReplayHeroGuides(hsHeroGuides, heroByDbf, nameRuByDbf);
-            }
-
-            string hsTrinketGuides = TryHttpGet(UrlHsReplayTrinkets, 12000, write, "HSReplay trinket_guides");
-            if (!string.IsNullOrEmpty(hsTrinketGuides))
-            {
-                MergeHsReplayTrinketGuides(hsTrinketGuides, trinketByDbf, nameRuByDbf);
             }
 
             string hsAnomalyGuides = TryHttpGet(UrlHsReplayAnomalies, 12000, write, "HSReplay anomaly_guides");
@@ -512,10 +509,11 @@ namespace SpeedModCore
             }
 
             report(90);
-            string cardStatsJson = TryHttpGet(UrlFirestoneCardStats, 12000, write, "Firestone card-stats");
+            write(Loc.T("Загрузка статистики карт и Хрономальной таверны (Firestone)...", "Downloading card & Timewarped stats (Firestone)..."));
+            string cardStatsJson = TryHttpGet(UrlFirestoneCardStats, 15000, write, "Firestone card-stats");
             if (!string.IsNullOrEmpty(cardStatsJson))
             {
-                MergeFirestoneCardStats(cardStatsJson, cardRefById, uniqueById);
+                MergeFirestoneCardStats(cardStatsJson, cardRefById, uniqueById, timewarpById);
             }
 
             // Sort lists cleanly so UI presentation is immediate and predictable.
@@ -535,21 +533,23 @@ namespace SpeedModCore
                 int c = ap.CompareTo(bp);
                 return c != 0 ? c : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
             });
-            db.Trinkets.Sort(delegate(BgTrinketEntry a, BgTrinketEntry b)
+            db.Timewarped.Sort(delegate(BgTimewarpEntry a, BgTimewarpEntry b)
             {
+                int tc = a.Turn.CompareTo(b.Turn);
+                if (tc != 0) return tc;
                 float ap = a.AvgPlacement > 0f ? a.AvgPlacement : 99f;
                 float bp = b.AvgPlacement > 0f ? b.AvgPlacement : 99f;
-                int c = ap.CompareTo(bp);
-                return c != 0 ? c : string.Compare(a.NameRu, b.NameRu, StringComparison.OrdinalIgnoreCase);
+                int pc = ap.CompareTo(bp);
+                if (pc != 0) return pc;
+                int cc = a.Cost.CompareTo(b.Cost);
+                return cc != 0 ? cc : string.Compare(a.NameRu, b.NameRu, StringComparison.OrdinalIgnoreCase);
             });
-            db.DarkGifts.Sort(delegate(BgDarkGiftEntry a, BgDarkGiftEntry b)
+            db.UniqueCards.Sort(delegate(BgUniqueCardEntry a, BgUniqueCardEntry b)
             {
-                int tc = a.MinTurn.CompareTo(b.MinTurn);
-                if (tc != 0) return tc;
-                int amax = a.MaxTurn > 0 ? a.MaxTurn : 99;
-                int bmax = b.MaxTurn > 0 ? b.MaxTurn : 99;
-                int mc = amax.CompareTo(bmax);
-                return mc != 0 ? mc : string.Compare(a.NameRu, b.NameRu, StringComparison.OrdinalIgnoreCase);
+                int kc = string.Compare(a.Kind, b.Kind, StringComparison.OrdinalIgnoreCase);
+                if (kc != 0) return kc;
+                int tc = a.Tier.CompareTo(b.Tier);
+                return tc != 0 ? tc : string.Compare(a.NameRu, b.NameRu, StringComparison.OrdinalIgnoreCase);
             });
 
             report(95);
@@ -571,9 +571,9 @@ namespace SpeedModCore
             report(100);
             string summary = string.Format(CultureInfo.InvariantCulture,
                 Loc.T(
-                    "Обновлено: {0} компов · {1} Тёмных даров · {2} уник. карт · {3} героев · {4} аксессуаров.",
-                    "Updated: {0} comps · {1} Dark Gifts · {2} unique · {3} heroes · {4} trinkets."),
-                db.Comps.Count, db.DarkGifts.Count, db.UniqueCards.Count, db.Heroes.Count, db.Trinkets.Count);
+                    "Обновлено: {0} компов · {1} хрономальных карт · {2} уник./S15 · {3} героев.",
+                    "Updated: {0} comps · {1} Timewarped · {2} unique/S15 · {3} heroes."),
+                db.Comps.Count, db.Timewarped.Count, db.UniqueCards.Count, db.Heroes.Count);
             write(summary);
             return new OpResult(true, summary);
         }
@@ -695,6 +695,7 @@ namespace SpeedModCore
                         u.OwnerHeroCardId = MiniJson.GetStr(d, "OwnerHeroCardId");
                         u.OwnerHeroNameRu = MiniJson.GetStr(d, "OwnerHeroNameRu");
                         u.TextRu = MiniJson.GetStr(d, "TextRu");
+                        u.Keywords = MiniJson.GetStr(d, "Keywords");
                         u.AvgPlacement = MiniJson.GetFloat(d, "AvgPlacement", 0f);
                         db.UniqueCards.Add(u);
                     }
@@ -717,51 +718,30 @@ namespace SpeedModCore
                     }
                 }
 
-                List<object> gifts = MiniJson.GetList(root, "DarkGifts");
-                if (gifts != null)
+                List<object> tws = MiniJson.GetList(root, "Timewarped");
+                if (tws != null)
                 {
-                    for (int i = 0; i < gifts.Count; i++)
+                    for (int i = 0; i < tws.Count; i++)
                     {
-                        Dictionary<string, object> d = gifts[i] as Dictionary<string, object>;
+                        Dictionary<string, object> d = tws[i] as Dictionary<string, object>;
                         if (d == null) continue;
-                        BgDarkGiftEntry g = new BgDarkGiftEntry();
-                        g.CardId = MiniJson.GetStr(d, "CardId");
-                        g.DbfId = MiniJson.GetInt(d, "DbfId", 0);
-                        g.NameRu = MiniJson.GetStr(d, "NameRu");
-                        g.TextRu = MiniJson.GetStr(d, "TextRu");
-                        g.Category = MiniJson.GetStr(d, "Category");
-                        g.SynergyTip = MiniJson.GetStr(d, "SynergyTip");
-                        g.MinTurn = MiniJson.GetInt(d, "MinTurn", 0);
-                        g.MaxTurn = MiniJson.GetInt(d, "MaxTurn", 0);
-                        g.TurnGroup = MiniJson.GetStr(d, "TurnGroup");
-                        g.RestrictionRu = MiniJson.GetStr(d, "RestrictionRu");
-                        if (g.MinTurn <= 0 || string.IsNullOrEmpty(g.TurnGroup))
-                        {
-                            ApplyDarkGiftTurnMetadata(g);
-                        }
-                        db.DarkGifts.Add(g);
-                    }
-                }
-
-                List<object> trs = MiniJson.GetList(root, "Trinkets");
-                if (trs != null)
-                {
-                    for (int i = 0; i < trs.Count; i++)
-                    {
-                        Dictionary<string, object> d = trs[i] as Dictionary<string, object>;
-                        if (d == null) continue;
-                        BgTrinketEntry tr = new BgTrinketEntry();
-                        tr.CardId = MiniJson.GetStr(d, "CardId");
-                        tr.DbfId = MiniJson.GetInt(d, "DbfId", 0);
-                        tr.NameRu = MiniJson.GetStr(d, "NameRu");
-                        tr.TextRu = MiniJson.GetStr(d, "TextRu");
-                        tr.TrinketType = MiniJson.GetStr(d, "TrinketType");
-                        tr.Tribes = ReadIntList(d, "Tribes");
-                        tr.AvgPlacement = MiniJson.GetFloat(d, "AvgPlacement", 0f);
-                        tr.PickRate = MiniJson.GetFloat(d, "PickRate", 0f);
-                        tr.DataPoints = MiniJson.GetInt(d, "DataPoints", 0);
-                        tr.Tip = MiniJson.GetStr(d, "Tip");
-                        db.Trinkets.Add(tr);
+                        BgTimewarpEntry tw = new BgTimewarpEntry();
+                        tw.CardId = MiniJson.GetStr(d, "CardId");
+                        tw.DbfId = MiniJson.GetInt(d, "DbfId", 0);
+                        tw.NameRu = MiniJson.GetStr(d, "NameRu");
+                        tw.TextRu = MiniJson.GetStr(d, "TextRu");
+                        tw.WarpTier = MiniJson.GetStr(d, "WarpTier");
+                        tw.Turn = MiniJson.GetInt(d, "Turn", string.Equals(tw.WarpTier, "Minor", StringComparison.OrdinalIgnoreCase) ? 6 : 9);
+                        tw.Cost = MiniJson.GetInt(d, "Cost", 1);
+                        tw.CardKind = MiniJson.GetStr(d, "CardKind");
+                        tw.Atk = MiniJson.GetInt(d, "Atk", 0);
+                        tw.Hp = MiniJson.GetInt(d, "Hp", 0);
+                        tw.Races = ReadIntList(d, "Races");
+                        tw.IsNewS15 = MiniJson.GetBool(d, "IsNewS15");
+                        tw.Keywords = MiniJson.GetStr(d, "Keywords");
+                        tw.AvgPlacement = MiniJson.GetFloat(d, "AvgPlacement", 0f);
+                        tw.DataPoints = MiniJson.GetInt(d, "DataPoints", 0);
+                        db.Timewarped.Add(tw);
                     }
                 }
 
@@ -1004,61 +984,6 @@ namespace SpeedModCore
             }
         }
 
-        private static void MergeFirestoneTrinketStats(string json, Dictionary<string, BgTrinketEntry> trinketByCardId)
-        {
-            Dictionary<string, object> root = MiniJson.Parse(json) as Dictionary<string, object>;
-            List<object> list = MiniJson.GetList(root, "trinketStats");
-            if (list == null) return;
-
-            for (int i = 0; i < list.Count; i++)
-            {
-                Dictionary<string, object> item = list[i] as Dictionary<string, object>;
-                if (item == null) continue;
-                string cid = MiniJson.GetStr(item, "trinketCardId");
-                BgTrinketEntry tr;
-                if (string.IsNullOrEmpty(cid) || !trinketByCardId.TryGetValue(cid, out tr))
-                {
-                    continue;
-                }
-
-                tr.AvgPlacement = MiniJson.GetFloat(item, "averagePlacement", tr.AvgPlacement);
-                tr.PickRate = MiniJson.GetFloat(item, "pickRate", tr.PickRate);
-                tr.DataPoints = MiniJson.GetInt(item, "dataPoints", tr.DataPoints);
-            }
-        }
-
-        private static void MergeFirestoneTrinketStrategies(string json, Dictionary<string, BgTrinketEntry> trinketByCardId)
-        {
-            List<object> list = MiniJson.Parse(json) as List<object>;
-            if (list == null) return;
-
-            for (int i = 0; i < list.Count; i++)
-            {
-                Dictionary<string, object> item = list[i] as Dictionary<string, object>;
-                if (item == null) continue;
-                string cid = MiniJson.GetStr(item, "cardId");
-                BgTrinketEntry tr;
-                if (string.IsNullOrEmpty(cid) || !trinketByCardId.TryGetValue(cid, out tr))
-                {
-                    continue;
-                }
-
-                List<object> tips = MiniJson.GetList(item, "tips");
-                if (tips != null && tips.Count > 0)
-                {
-                    Dictionary<string, object> tipObj = tips[0] as Dictionary<string, object>;
-                    if (tipObj != null)
-                    {
-                        string summary = MiniJson.GetStr(tipObj, "summary");
-                        if (!string.IsNullOrEmpty(summary) && string.IsNullOrEmpty(tr.Tip))
-                        {
-                            tr.Tip = summary;
-                        }
-                    }
-                }
-            }
-        }
-
         private static void MergeHsReplayComps(
             string json,
             BgDatabase db,
@@ -1151,21 +1076,66 @@ namespace SpeedModCore
             }
         }
 
-        private static void MergeFirestoneCompStats(string json, List<BgCompEntry> comps)
+        private static void FetchAndMergeFirestoneCompStats(List<BgCompEntry> comps, int timeoutMs, Action<string> log)
         {
-            Dictionary<string, object> root = MiniJson.Parse(json) as Dictionary<string, object>;
-            List<object> list = MiniJson.GetList(root, "compStats");
-            if (list == null || comps.Count == 0) return;
+            if (comps == null || comps.Count == 0) return;
 
-            for (int i = 0; i < list.Count; i++)
+            // Stream the ~80 MB decompressed comp-stats payload in 64 KB chunks so we extract only
+            // (archetype, averagePlacement) pairs without allocating an 80 MB string or MiniJson DOM tree.
+            Regex rx = new Regex(
+                "\"archetype\"\\s*:\\s*\"([^\"]+)\"[^{]{0,300}?\"averagePlacement\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)",
+                RegexOptions.CultureInvariant);
+
+            Dictionary<string, float> avgByArchetype = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+            try
             {
-                Dictionary<string, object> stat = list[i] as Dictionary<string, object>;
-                if (stat == null) continue;
-                string arch = MiniJson.GetStr(stat, "archetype");
-                float avg = MiniJson.GetFloat(stat, "averagePlacement", 0f);
-                if (string.IsNullOrEmpty(arch) || avg <= 0f) continue;
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(UrlFirestoneCompStats);
+                req.Method = "GET";
+                req.Timeout = timeoutMs;
+                req.ReadWriteTimeout = timeoutMs;
+                req.UserAgent = "SpeedModLauncher/" + InstallerCore.AppVersion;
+                req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
 
-                string[] tokens = arch.ToLowerInvariant().Split(new char[] { '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (Stream s = resp.GetResponseStream())
+                using (StreamReader sr = new StreamReader(s, Encoding.UTF8))
+                {
+                    char[] buf = new char[65536];
+                    string tail = string.Empty;
+                    int read;
+                    while ((read = sr.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        string chunk = tail + new string(buf, 0, read);
+                        MatchCollection matches = rx.Matches(chunk);
+                        for (int m = 0; m < matches.Count; m++)
+                        {
+                            string arch = matches[m].Groups[1].Value;
+                            float avg;
+                            if (!string.IsNullOrEmpty(arch) &&
+                                !avgByArchetype.ContainsKey(arch) &&
+                                float.TryParse(matches[m].Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out avg) &&
+                                avg > 0f)
+                            {
+                                avgByArchetype[arch] = avg;
+                            }
+                        }
+
+                        tail = chunk.Length > 512 ? chunk.Substring(chunk.Length - 512) : chunk;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (log != null)
+                {
+                    log(Loc.T("Предупреждение (Firestone comp-stats): ", "Warning (Firestone comp-stats): ") + ex.Message);
+                }
+                return;
+            }
+
+            foreach (KeyValuePair<string, float> kv in avgByArchetype)
+            {
+                string[] tokens = kv.Key.ToLowerInvariant().Split(new char[] { '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
                 for (int c = 0; c < comps.Count; c++)
                 {
                     if (comps[c].AvgPlacement > 0f) continue;
@@ -1180,7 +1150,7 @@ namespace SpeedModCore
                     }
                     if (hits >= 2 || (tokens.Length == 1 && hits == 1))
                     {
-                        comps[c].AvgPlacement = avg;
+                        comps[c].AvgPlacement = kv.Value;
                     }
                 }
             }
@@ -1203,45 +1173,6 @@ namespace SpeedModCore
                 if (!string.IsNullOrEmpty(guide))
                 {
                     hero.Tip = guide;
-                }
-            }
-        }
-
-        private static void MergeHsReplayTrinketGuides(string json, Dictionary<int, BgTrinketEntry> trinketByDbf, Dictionary<int, string> nameRuByDbf)
-        {
-            List<object> list = MiniJson.Parse(json) as List<object>;
-            if (list == null) return;
-
-            for (int i = 0; i < list.Count; i++)
-            {
-                Dictionary<string, object> item = list[i] as Dictionary<string, object>;
-                if (item == null || MiniJson.GetBool(item, "hidden")) continue;
-                int dbf = MiniJson.GetInt(item, "trinket", 0);
-                BgTrinketEntry tr;
-                if (dbf <= 0 || !trinketByDbf.TryGetValue(dbf, out tr)) continue;
-
-                string guide = ResolveCardPlaceholders(MiniJson.GetStr(item, "published_guide"), nameRuByDbf);
-                if (!string.IsNullOrEmpty(guide))
-                {
-                    tr.Tip = guide;
-                }
-
-                string ttype = MiniJson.GetStr(item, "trinket_type");
-                if (!string.IsNullOrEmpty(ttype))
-                {
-                    tr.TrinketType = ttype;
-                }
-
-                List<int> fav = ReadIntList(item, "favorable_tribes");
-                if (fav.Count > 0)
-                {
-                    for (int f = 0; f < fav.Count; f++)
-                    {
-                        if (!tr.Tribes.Contains(fav[f]))
-                        {
-                            tr.Tribes.Add(fav[f]);
-                        }
-                    }
                 }
             }
         }
@@ -1270,7 +1201,8 @@ namespace SpeedModCore
         private static void MergeFirestoneCardStats(
             string json,
             Dictionary<string, BgCardRef> cardRefById,
-            Dictionary<string, BgUniqueCardEntry> uniqueById)
+            Dictionary<string, BgUniqueCardEntry> uniqueById,
+            Dictionary<string, BgTimewarpEntry> timewarpById)
         {
             Dictionary<string, object> root = MiniJson.Parse(json) as Dictionary<string, object>;
             List<object> list = MiniJson.GetList(root, "cardStats");
@@ -1284,6 +1216,7 @@ namespace SpeedModCore
                 if (string.IsNullOrEmpty(cid)) continue;
 
                 float avg = MiniJson.GetFloat(item, "averagePlacement", 0f);
+                int played = MiniJson.GetInt(item, "totalPlayed", 0);
                 BgCardRef cr;
                 if (cardRefById.TryGetValue(cid, out cr))
                 {
@@ -1294,156 +1227,105 @@ namespace SpeedModCore
                 {
                     u.AvgPlacement = avg;
                 }
+                BgTimewarpEntry tw;
+                if (timewarpById.TryGetValue(cid, out tw))
+                {
+                    tw.AvgPlacement = avg;
+                    tw.DataPoints = played;
+                }
             }
         }
 
-        // ------------------------------------------------------------------ Dark Gift helpers & text cleaning
+        // ------------------------------------------------------------------ Season 15 helpers & text cleaning
 
-        private static string ClassifyDarkGift(string text)
+        public static string DetectSeason15Keywords(string cardId, string cleanText)
         {
-            string lower = (text ?? string.Empty).ToLowerInvariant();
-            if (lower.IndexOf("клич", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("хрип", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("конце", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("battlecr", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("deathrattle", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("end of", StringComparison.Ordinal) >= 0)
+            string cid = cardId ?? string.Empty;
+            string text = cleanText ?? string.Empty;
+            List<string> tags = new List<string>();
+
+            if (Regex.IsMatch(text, @"\bResilient\b", RegexOptions.IgnoreCase) ||
+                text.IndexOf("Стойкост", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                return Loc.T("Кличи/Хрипы", "Battlecry/DR");
+                tags.Add("Resilient");
             }
-            if (lower.IndexOf("золот", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("копи", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("golden", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("copy", StringComparison.Ordinal) >= 0)
+
+            if (Regex.IsMatch(text, @"\bMission\s*:", RegexOptions.IgnoreCase) ||
+                text.IndexOf("Цель:", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                return Loc.T("Копии/Золочение", "Copies/Golden");
+                tags.Add("Mission");
             }
-            if (lower.IndexOf("божествен", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("перерожд", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("неистовств", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("провокац", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("divine shield", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("reborn", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("windfury", StringComparison.Ordinal) >= 0)
+
+            bool isInvocationSpell =
+                string.Equals(cid, "BG37_890", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(cid, "BG37_891", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(cid, "BG37_892", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(cid, "BG37_893", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(cid, "BG37_894", StringComparison.OrdinalIgnoreCase);
+
+            if (isInvocationSpell ||
+                text.IndexOf("Elemental Invocation", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                (text.IndexOf("воззвани", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                 text.IndexOf("стихи", StringComparison.OrdinalIgnoreCase) >= 0))
             {
-                return Loc.T("Щит/Перерождение", "Shield/Reborn");
+                tags.Add("Invocation");
             }
-            if (lower.IndexOf("+") >= 0 || lower.IndexOf("атак", StringComparison.Ordinal) >= 0 || lower.IndexOf("здоров", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("attack", StringComparison.Ordinal) >= 0 || lower.IndexOf("health", StringComparison.Ordinal) >= 0)
-            {
-                return Loc.T("Баффы/Статы", "Buffs/Stats");
-            }
-            return Loc.T("Особое", "Special");
+
+            return tags.Count > 0 ? string.Join(",", tags.ToArray()) : string.Empty;
         }
 
-        public static string FormatDarkGiftTurnWindow(BgDarkGiftEntry g)
+        public static string FormatWarpTier(BgTimewarpEntry tw)
         {
-            string pfx = Loc.T("Х", "T");
-            if (g == null || g.MinTurn <= 0) return pfx + "3+";
-            if (g.MaxTurn > 0 && g.MaxTurn == g.MinTurn) return pfx + g.MinTurn;
-            if (g.MaxTurn > 0) return pfx + g.MinTurn + "–" + g.MaxTurn;
-            return pfx + g.MinTurn + "+";
+            if (tw == null) return string.Empty;
+            return string.Equals(tw.WarpTier, "Minor", StringComparison.OrdinalIgnoreCase)
+                ? Loc.T("Малая (Х6)", "Minor (T6)")
+                : Loc.T("Ключевая (Х9)", "Major (T9)");
         }
 
-        private static void SetDgMeta(BgDarkGiftEntry g, int minT, int maxT, string groupRu, string groupEn, string restrRu, string restrEn)
+        public static string FormatWarpShort(BgTimewarpEntry tw)
         {
-            g.MinTurn = minT;
-            g.MaxTurn = maxT;
-            g.TurnGroup = Loc.T(groupRu, groupEn);
-            g.RestrictionRu = Loc.T(restrRu, restrEn);
+            if (tw == null) return string.Empty;
+            string turn = string.Equals(tw.WarpTier, "Minor", StringComparison.OrdinalIgnoreCase)
+                ? Loc.T("Х6", "T6")
+                : Loc.T("Х9", "T9");
+            return turn + " · " + tw.Cost + Loc.T(" Хр", " Chr");
         }
 
-        internal static void ApplyDarkGiftTurnMetadata(BgDarkGiftEntry g)
+        public static string FormatCardKind(string cardKind)
         {
-            if (g == null) return;
-            string cid = (g.CardId ?? string.Empty).ToUpperInvariant();
-            if (cid.EndsWith("_000T73", StringComparison.Ordinal)) { SetDgMeta(g, 3, 3, "Ранние (3–5)", "Early (3–5)", "", ""); return; }
-            if (cid.EndsWith("_000T82", StringComparison.Ordinal)) { SetDgMeta(g, 3, 4, "Ранние (3–5)", "Early (3–5)", "С типом существа", "Has minion type"); return; }
-            if (cid.EndsWith("_000T80", StringComparison.Ordinal)) { SetDgMeta(g, 3, 5, "Ранние (3–5)", "Early (3–5)", "", ""); return; }
-            if (cid.EndsWith("_000T74", StringComparison.Ordinal)) { SetDgMeta(g, 3, 5, "Ранние (3–5)", "Early (3–5)", "", ""); return; }
-            if (cid.EndsWith("_000T75", StringComparison.Ordinal)) { SetDgMeta(g, 3, 5, "Ранние (3–5)", "Early (3–5)", "", ""); return; }
-            if (cid.EndsWith("_000T51", StringComparison.Ordinal)) { SetDgMeta(g, 3, 5, "Ранние (3–5)", "Early (3–5)", "", ""); return; }
-            if (cid.EndsWith("_000T52", StringComparison.Ordinal)) { SetDgMeta(g, 4, 5, "Ранние (3–5)", "Early (3–5)", "", ""); return; }
-
-            if (cid.EndsWith("_000T28T", StringComparison.Ordinal)) { SetDgMeta(g, 4, 6, "Мидгейм (4–8)", "Midgame (4–8)", "Кличи в матче", "Battlecries played"); return; }
-            if (cid.EndsWith("_000T29T", StringComparison.Ordinal)) { SetDgMeta(g, 4, 6, "Мидгейм (4–8)", "Midgame (4–8)", "Хрипы в матче", "Deathrattles triggered"); return; }
-            if (cid.EndsWith("_000T18", StringComparison.Ordinal)) { SetDgMeta(g, 4, 7, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T64", StringComparison.Ordinal)) { SetDgMeta(g, 4, 7, "Мидгейм (4–8)", "Midgame (4–8)", "С типом существа", "Has minion type"); return; }
-            if (cid.EndsWith("_000T14", StringComparison.Ordinal)) { SetDgMeta(g, 4, 8, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T30T", StringComparison.Ordinal)) { SetDgMeta(g, 5, 6, "Мидгейм (4–8)", "Midgame (4–8)", "Заклинания таверны", "Tavern spells cast"); return; }
-            if (cid.EndsWith("_000T66", StringComparison.Ordinal)) { SetDgMeta(g, 5, 8, "Мидгейм (4–8)", "Midgame (4–8)", "Натиск / Демоны", "Rally / Demons"); return; }
-            if (cid.EndsWith("_000T5", StringComparison.Ordinal)) { SetDgMeta(g, 5, 8, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T21", StringComparison.Ordinal)) { SetDgMeta(g, 5, 8, "Мидгейм (4–8)", "Midgame (4–8)", "Эффект конца хода", "End-of-turn minion"); return; }
-            if (cid.EndsWith("_000T65", StringComparison.Ordinal)) { SetDgMeta(g, 5, 8, "Мидгейм (4–8)", "Midgame (4–8)", "Таверна Т3+", "Tavern Tier 3+"); return; }
-            if (cid.EndsWith("_000T71", StringComparison.Ordinal)) { SetDgMeta(g, 5, 9, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T7", StringComparison.Ordinal)) { SetDgMeta(g, 5, 9, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T4", StringComparison.Ordinal)) { SetDgMeta(g, 6, 8, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T3", StringComparison.Ordinal)) { SetDgMeta(g, 6, 9, "Мидгейм (4–8)", "Midgame (4–8)", "", ""); return; }
-            if (cid.EndsWith("_000T", StringComparison.Ordinal)) { SetDgMeta(g, 6, 9, "Мидгейм (4–8)", "Midgame (4–8)", "С типом существа", "Has minion type"); return; }
-            if (cid.EndsWith("_000T2", StringComparison.Ordinal)) { SetDgMeta(g, 6, 9, "Мидгейм (4–8)", "Midgame (4–8)", "С типом существа", "Has minion type"); return; }
-
-            if (cid.EndsWith("_000T15", StringComparison.Ordinal)) { SetDgMeta(g, 5, 0, "Лейтгейм (6+)", "Late (6+)", "С божеств. щитом", "Divine Shield minion"); return; }
-            if (cid.EndsWith("_000T11", StringComparison.Ordinal)) { SetDgMeta(g, 5, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-            if (cid.EndsWith("_000T16", StringComparison.Ordinal)) { SetDgMeta(g, 5, 0, "Лейтгейм (6+)", "Late (6+)", "С предсм. хрипом", "Deathrattle minion"); return; }
-            if (cid.EndsWith("_000T50", StringComparison.Ordinal)) { SetDgMeta(g, 6, 0, "Лейтгейм (6+)", "Late (6+)", "Только драконы", "Dragons only"); return; }
-            if (cid.EndsWith("_000T10", StringComparison.Ordinal)) { SetDgMeta(g, 6, 0, "Лейтгейм (6+)", "Late (6+)", "С боевым кличем", "Battlecry minion"); return; }
-            if (cid.EndsWith("_000T9", StringComparison.Ordinal)) { SetDgMeta(g, 6, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-            if (cid.EndsWith("_000T89", StringComparison.Ordinal)) { SetDgMeta(g, 6, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-            if (cid.EndsWith("_000T28", StringComparison.Ordinal)) { SetDgMeta(g, 7, 0, "Лейтгейм (6+)", "Late (6+)", "Кличи в матче", "Battlecries played"); return; }
-            if (cid.EndsWith("_000T29", StringComparison.Ordinal)) { SetDgMeta(g, 7, 0, "Лейтгейм (6+)", "Late (6+)", "Хрипы в матче", "Deathrattles triggered"); return; }
-            if (cid.EndsWith("_000T30", StringComparison.Ordinal)) { SetDgMeta(g, 7, 0, "Лейтгейм (6+)", "Late (6+)", "Заклинания таверны", "Tavern spells cast"); return; }
-            if (cid.EndsWith("_000T64T", StringComparison.Ordinal)) { SetDgMeta(g, 7, 0, "Лейтгейм (6+)", "Late (6+)", "С типом существа", "Has minion type"); return; }
-            if (cid.EndsWith("_000T81", StringComparison.Ordinal)) { SetDgMeta(g, 8, 0, "Лейтгейм (6+)", "Late (6+)", "Без расы", "No minion type"); return; }
-            if (cid.EndsWith("_000T22", StringComparison.Ordinal)) { SetDgMeta(g, 8, 0, "Лейтгейм (6+)", "Late (6+)", "Без расы", "No minion type"); return; }
-            if (cid.EndsWith("_000T61", StringComparison.Ordinal)) { SetDgMeta(g, 9, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-            if (cid.EndsWith("_000T69", StringComparison.Ordinal)) { SetDgMeta(g, 9, 0, "Лейтгейм (6+)", "Late (6+)", "Только мурлоки", "Murlocs only"); return; }
-            if (cid.EndsWith("_000T12", StringComparison.Ordinal)) { SetDgMeta(g, 10, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-            if (cid.EndsWith("_000T72", StringComparison.Ordinal)) { SetDgMeta(g, 11, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-            if (cid.EndsWith("_000T60", StringComparison.Ordinal)) { SetDgMeta(g, 12, 0, "Лейтгейм (6+)", "Late (6+)", "", ""); return; }
-
-            if (cid.EndsWith("_000T62", StringComparison.Ordinal)) { SetDgMeta(g, 3, 0, "Любой ход (3+)", "Any turn (3+)", "Наги / Чародейство", "Naga / Spellcraft"); return; }
-            if (cid.EndsWith("_000T79", StringComparison.Ordinal)) { SetDgMeta(g, 3, 0, "Любой ход (3+)", "Any turn (3+)", "С местью", "Avenge minion"); return; }
-            SetDgMeta(g, 3, 0, "Любой ход (3+)", "Any turn (3+)", "", "");
+            if (string.Equals(cardKind, "HeroPower", StringComparison.OrdinalIgnoreCase))
+            {
+                return Loc.T("2-я сила героя", "2nd Hero Power");
+            }
+            if (string.Equals(cardKind, "Spell", StringComparison.OrdinalIgnoreCase))
+            {
+                return Loc.T("Заклинание", "Spell");
+            }
+            return Loc.T("Существо", "Minion");
         }
 
-        private static string BuildDarkGiftSynergyTip(string text)
+        public static string FormatKeywords(string keywords)
         {
-            string lower = (text ?? string.Empty).ToLowerInvariant();
-            List<string> tips = new List<string>();
-            if (lower.IndexOf("клич", StringComparison.Ordinal) >= 0 || lower.IndexOf("battlecr", StringComparison.Ordinal) >= 0)
+            if (string.IsNullOrEmpty(keywords)) return string.Empty;
+            string[] parts = keywords.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            List<string> labels = new List<string>();
+            for (int i = 0; i < parts.Length; i++)
             {
-                tips.Add(Loc.T("Синергия с Бранном и клич-компами (Мурлоки/Драконы/Наги)", "Synergy with Brann & Battlecry comps (Murlocs/Dragons/Naga)"));
+                string k = parts[i].Trim();
+                if (string.Equals(k, "Resilient", StringComparison.OrdinalIgnoreCase))
+                {
+                    labels.Add(Loc.T("Стойкость", "Resilient"));
+                }
+                else if (string.Equals(k, "Mission", StringComparison.OrdinalIgnoreCase))
+                {
+                    labels.Add(Loc.T("Цель", "Mission"));
+                }
+                else if (string.Equals(k, "Invocation", StringComparison.OrdinalIgnoreCase))
+                {
+                    labels.Add(Loc.T("Воззвание", "Invocation"));
+                }
             }
-            if (lower.IndexOf("хрип", StringComparison.Ordinal) >= 0 || lower.IndexOf("deathrattle", StringComparison.Ordinal) >= 0)
-            {
-                tips.Add(Loc.T("Синергия с Титом Ривендером и хрипами (Звери/Нежить/Мехи)", "Synergy with Titus Rivendare & Deathrattles (Beasts/Undead/Mechs)"));
-            }
-            if (lower.IndexOf("конце", StringComparison.Ordinal) >= 0 || lower.IndexOf("end of", StringComparison.Ordinal) >= 0)
-            {
-                tips.Add(Loc.T("Удваивается Драккари-заклинательницей", "Doubled by Drakkari Enchanter"));
-            }
-            if (lower.IndexOf("золот", StringComparison.Ordinal) >= 0 || lower.IndexOf("golden", StringComparison.Ordinal) >= 0)
-            {
-                tips.Add(Loc.T("Лучше вешать на ключевой энжин Т4–Т6", "Best on a core Tier 4–6 engine minion"));
-            }
-            if (lower.IndexOf("копи", StringComparison.Ordinal) >= 0 || lower.IndexOf("copy", StringComparison.Ordinal) >= 0)
-            {
-                tips.Add(Loc.T("Ускоряет триплет и даёт лишнюю экономику", "Accelerates Triples and extra economy"));
-            }
-            if (lower.IndexOf("всех типов", StringComparison.Ordinal) >= 0 || lower.IndexOf("all minion types", StringComparison.Ordinal) >= 0)
-            {
-                tips.Add(Loc.T("Превращает карту в универсальный таргет под любой бафф/менажери", "Turns minion into universal target for Menagerie/any buff"));
-            }
-            if (lower.IndexOf("божествен", StringComparison.Ordinal) >= 0 || lower.IndexOf("неистовств", StringComparison.Ordinal) >= 0 ||
-                lower.IndexOf("divine shield", StringComparison.Ordinal) >= 0 || lower.IndexOf("windfury", StringComparison.Ordinal) >= 0)
-            {
-                tips.Add(Loc.T("Сильно на крупных тушах и кэрри с зачисткой (Элементали/Демоны/Мехи)", "Strong on big stats & cleave carries (Elementals/Demons/Mechs)"));
-            }
-            if (lower.IndexOf("перерожд", StringComparison.Ordinal) >= 0 || lower.IndexOf("reborn", StringComparison.Ordinal) >= 0)
-            {
-                tips.Add(Loc.T("Топ на ключевых хрипах и существах Нежити/Зверей", "Great on key Deathrattles, Undead and Beasts"));
-            }
-            return tips.Count > 0 ? string.Join("; ", tips.ToArray()) : Loc.T("Гибкий темпо-выбор под текущий стол", "Flexible tempo pick for current board");
+            return string.Join(" · ", labels.ToArray());
         }
 
         private static string ResolveCardPlaceholders(string text, Dictionary<int, string> nameRuByDbf)
@@ -1488,18 +1370,7 @@ namespace SpeedModCore
         private static List<int> ParseCardRaces(Dictionary<string, object> card)
         {
             List<int> result = new List<int>();
-            List<object> races = MiniJson.GetList(card, "races");
-            if (races != null)
-            {
-                for (int i = 0; i < races.Count; i++)
-                {
-                    int r = MapRaceNameToInt(races[i] as string);
-                    if (r > 0 && !result.Contains(r))
-                    {
-                        result.Add(r);
-                    }
-                }
-            }
+            AddRacesFromList(card, "races", result);
             if (result.Count == 0)
             {
                 int single = MapRaceNameToInt(MiniJson.GetStr(card, "race"));
@@ -1508,7 +1379,22 @@ namespace SpeedModCore
                     result.Add(single);
                 }
             }
+            AddRacesFromList(card, "battlegroundsAssociatedRaces", result);
             return result;
+        }
+
+        private static void AddRacesFromList(Dictionary<string, object> card, string key, List<int> target)
+        {
+            List<object> races = MiniJson.GetList(card, key);
+            if (races == null) return;
+            for (int i = 0; i < races.Count; i++)
+            {
+                int r = MapRaceNameToInt(races[i] as string);
+                if (r > 0 && !target.Contains(r))
+                {
+                    target.Add(r);
+                }
+            }
         }
 
         private static int MapRaceNameToInt(string name)
@@ -1636,6 +1522,7 @@ namespace SpeedModCore
                 sb.Append(",\"OwnerHeroCardId\":").Append(JsonStr(u.OwnerHeroCardId))
                   .Append(",\"OwnerHeroNameRu\":").Append(JsonStr(u.OwnerHeroNameRu))
                   .Append(",\"TextRu\":").Append(JsonStr(u.TextRu))
+                  .Append(",\"Keywords\":").Append(JsonStr(u.Keywords))
                   .Append(",\"AvgPlacement\":").Append(JsonFloat(u.AvgPlacement))
                   .Append("}").Append(i + 1 < db.UniqueCards.Count ? ",\n" : "\n");
             }
@@ -1654,40 +1541,27 @@ namespace SpeedModCore
             }
             sb.Append("  ],\n");
 
-            sb.Append("  \"DarkGifts\": [\n");
-            for (int i = 0; i < db.DarkGifts.Count; i++)
+            sb.Append("  \"Timewarped\": [\n");
+            for (int i = 0; i < db.Timewarped.Count; i++)
             {
-                BgDarkGiftEntry g = db.DarkGifts[i];
-                sb.Append("    {\"CardId\":").Append(JsonStr(g.CardId))
-                  .Append(",\"DbfId\":").Append(g.DbfId)
-                  .Append(",\"NameRu\":").Append(JsonStr(g.NameRu))
-                  .Append(",\"TextRu\":").Append(JsonStr(g.TextRu))
-                  .Append(",\"Category\":").Append(JsonStr(g.Category))
-                  .Append(",\"SynergyTip\":").Append(JsonStr(g.SynergyTip))
-                  .Append(",\"MinTurn\":").Append(g.MinTurn)
-                  .Append(",\"MaxTurn\":").Append(g.MaxTurn)
-                  .Append(",\"TurnGroup\":").Append(JsonStr(g.TurnGroup))
-                  .Append(",\"RestrictionRu\":").Append(JsonStr(g.RestrictionRu))
-                  .Append("}").Append(i + 1 < db.DarkGifts.Count ? ",\n" : "\n");
-            }
-            sb.Append("  ],\n");
-
-            sb.Append("  \"Trinkets\": [\n");
-            for (int i = 0; i < db.Trinkets.Count; i++)
-            {
-                BgTrinketEntry tr = db.Trinkets[i];
-                sb.Append("    {\"CardId\":").Append(JsonStr(tr.CardId))
-                  .Append(",\"DbfId\":").Append(tr.DbfId)
-                  .Append(",\"NameRu\":").Append(JsonStr(tr.NameRu))
-                  .Append(",\"TextRu\":").Append(JsonStr(tr.TextRu))
-                  .Append(",\"TrinketType\":").Append(JsonStr(tr.TrinketType))
-                  .Append(",\"Tribes\":");
-                AppendIntArray(sb, tr.Tribes);
-                sb.Append(",\"AvgPlacement\":").Append(JsonFloat(tr.AvgPlacement))
-                  .Append(",\"PickRate\":").Append(JsonFloat(tr.PickRate))
-                  .Append(",\"DataPoints\":").Append(tr.DataPoints)
-                  .Append(",\"Tip\":").Append(JsonStr(tr.Tip))
-                  .Append("}").Append(i + 1 < db.Trinkets.Count ? ",\n" : "\n");
+                BgTimewarpEntry tw = db.Timewarped[i];
+                sb.Append("    {\"CardId\":").Append(JsonStr(tw.CardId))
+                  .Append(",\"DbfId\":").Append(tw.DbfId)
+                  .Append(",\"NameRu\":").Append(JsonStr(tw.NameRu))
+                  .Append(",\"TextRu\":").Append(JsonStr(tw.TextRu))
+                  .Append(",\"WarpTier\":").Append(JsonStr(tw.WarpTier))
+                  .Append(",\"Turn\":").Append(tw.Turn)
+                  .Append(",\"Cost\":").Append(tw.Cost)
+                  .Append(",\"CardKind\":").Append(JsonStr(tw.CardKind))
+                  .Append(",\"Atk\":").Append(tw.Atk)
+                  .Append(",\"Hp\":").Append(tw.Hp)
+                  .Append(",\"Races\":");
+                AppendIntArray(sb, tw.Races);
+                sb.Append(",\"IsNewS15\":").Append(tw.IsNewS15 ? "true" : "false")
+                  .Append(",\"Keywords\":").Append(JsonStr(tw.Keywords))
+                  .Append(",\"AvgPlacement\":").Append(JsonFloat(tw.AvgPlacement))
+                  .Append(",\"DataPoints\":").Append(tw.DataPoints)
+                  .Append("}").Append(i + 1 < db.Timewarped.Count ? ",\n" : "\n");
             }
             sb.Append("  ],\n");
 
@@ -1798,7 +1672,7 @@ namespace SpeedModCore
             {
                 if (log != null && !string.IsNullOrEmpty(label))
                 {
-                    log("Предупреждение (" + label + "): " + ex.Message);
+                    log(Loc.T("Предупреждение (", "Warning (") + label + "): " + ex.Message);
                 }
                 return null;
             }

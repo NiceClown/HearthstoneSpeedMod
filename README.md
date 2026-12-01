@@ -22,8 +22,8 @@ An independent, open-source animation speed mod and Battlegrounds overlay for He
 - **Hero Picker Helper**: Shows Firestone tier (`S/A/B/C/D`), average placement, pick rate, armor, curve advice, and tribe impact right above the hero selection screen.
 - **Hover Opponent Boards with Portraits & Real Combat Stats**: Hover over any player on the leaderboard (or open the **Boards** tab) to inspect their last seen warband with card portraits, minion names, Golden badges, and **real buffed combat stats** (rather than stock base tavern stats).
 - **Meta Comps**: Firestone + HSReplay tier-listed comps filtered live by active lobby tribes, with Core/Addon cards and guides.
-- **Turn-Categorized Dark Gifts (BG Season)**: Filterable by current turn (`Now`), `T3–5` (Early), `T4–8` (Mid), `T6+` (Late), `Any`, or `All`, with synergy notes and restrictions.
-- **Unique Cards (Non-Bestiary)**: Searchable reference for Tier 7 minions, Hero Buddies, Darkmoon Prizes, and Quest Rewards.
+- **Season 15: Warped Empire — Timewarped Tavern**: Browse Minor (Turn 6) and Major (Turn 9) Timewarped cards (minions, spells, and 2nd Hero Power spells) with Chronum costs, Patch 37.2 new-card indicators, active lobby-tribe filtering, and Firestone average placement stats.
+- **Unique & Season 15 Keyword Cards**: Searchable reference for Tier 7 minions, Hero Buddies, Darkmoon Prizes, Quest Rewards, and Season 15 **Resilient**, **Mission**, and **Elemental Invocation** cards.
 - **Match History**: Automatically records your placements, hero, turns, and final warband locally.
 
 ### 3. Localization & GitHub Auto-Updater

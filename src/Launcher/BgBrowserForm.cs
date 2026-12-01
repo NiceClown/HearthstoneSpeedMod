@@ -14,7 +14,7 @@ namespace SpeedModLauncher
         private readonly string _gamePath;
         private readonly Action<BgDatabase> _onDatabaseUpdated;
 
-        private readonly RoundButton[] _tabButtons = new RoundButton[6];
+        private readonly RoundButton[] _tabButtons = new RoundButton[5];
         private readonly DarkTextBoxHost _searchHost = new DarkTextBoxHost();
         private readonly RoundButton _updateBtn = new RoundButton();
         private readonly DarkProgressBar _progress = new DarkProgressBar();
@@ -30,7 +30,7 @@ namespace SpeedModLauncher
         private BgDatabase _db;
         private BgHistoryData _history;
         private Dictionary<int, string> _cardNameByDbf = new Dictionary<int, string>();
-        private int _activeTab; // 0=Comps, 1=DarkGift, 2=Trinkets, 3=Unique, 4=Heroes, 5=History
+        private int _activeTab; // 0=Comps, 1=Timewarped, 2=Unique/S15, 3=Heroes, 4=History
         private readonly List<object> _filteredItems = new List<object>();
         private bool _updating;
 
@@ -68,15 +68,14 @@ namespace SpeedModLauncher
             string[] names = new string[]
             {
                 Loc.T("Компы", "Comps"),
-                Loc.T("Тёмный дар", "Dark Gift"),
-                Loc.T("Аксессуары", "Trinkets"),
+                Loc.T("Хрономалия", "Timewarped"),
                 Loc.T("Уникальные", "Unique"),
                 Loc.T("Герои", "Heroes"),
                 Loc.T("Моя история", "My History")
             };
-            int tabW = 116;
+            int tabW = 132;
             int gap = 8;
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < names.Length; i++)
             {
                 int idx = i;
                 RoundButton btn = new RoundButton();
@@ -214,7 +213,7 @@ namespace SpeedModLauncher
             _listBox.Items.Clear();
 
             string query = (_searchHost.InnerBox.Text ?? string.Empty).Trim().ToLowerInvariant();
-            if (_db == null && _activeTab != 5)
+            if (_db == null && _activeTab != 4)
             {
                 _metaLabel.Text = Loc.T("База БГ не загружена. Нажмите «Обновить базу БГ».", "BG database not loaded. Click \"Update BG DB\".");
                 _listBox.EndUpdate();
@@ -239,50 +238,43 @@ namespace SpeedModLauncher
             }
             else if (_activeTab == 1)
             {
-                _listCard.Title = Loc.T("Тёмный дар (сезонная механика BG36 — по ходам)", "Dark Gift (BG36 Season — by Turn)");
-                for (int i = 0; i < _db.DarkGifts.Count; i++)
+                _listCard.Title = Loc.T("Хрономальная таверна (S15: Х6 и Х9)", "Timewarped Tavern (S15: T6 & T9)");
+                for (int i = 0; i < _db.Timewarped.Count; i++)
                 {
-                    BgDarkGiftEntry g = _db.DarkGifts[i];
-                    if (Matches(query, g.NameRu, g.TurnGroup, g.Category, g.RestrictionRu, g.TextRu))
+                    BgTimewarpEntry tw = _db.Timewarped[i];
+                    string warpTier = BgDataCore.FormatWarpTier(tw);
+                    string warpShort = BgDataCore.FormatWarpShort(tw);
+                    string kindLabel = BgDataCore.FormatCardKind(tw.CardKind);
+                    string kwLabel = BgDataCore.FormatKeywords(tw.Keywords);
+                    string racesLabel = FormatRaceList(tw.Races);
+                    string s15Tag = tw.IsNewS15 ? "s15 new bg37 новая" : "";
+                    if (Matches(query, tw.NameRu, warpTier, warpShort, kindLabel, kwLabel, tw.Keywords, racesLabel, s15Tag, tw.TextRu))
                     {
-                        _filteredItems.Add(g);
-                        _listBox.Items.Add("[" + BgDataCore.FormatDarkGiftTurnWindow(g) + "] " + g.NameRu +
-                            " · " + (!string.IsNullOrEmpty(g.TurnGroup) ? g.TurnGroup : g.Category));
+                        _filteredItems.Add(tw);
+                        _listBox.Items.Add("[" + warpShort + "] " + tw.NameRu +
+                            (tw.IsNewS15 ? " [S15]" : "") +
+                            (tw.AvgPlacement > 0f ? (" (" + tw.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture) + ")") : ""));
                     }
                 }
             }
             else if (_activeTab == 2)
             {
-                _listCard.Title = Loc.T("Аксессуары (Firestone + HSReplay)", "Trinkets (Firestone + HSReplay)");
-                for (int i = 0; i < _db.Trinkets.Count; i++)
+                _listCard.Title = Loc.T("Уникальные карты и механики S15", "Unique Cards & S15 Mechanics");
+                for (int i = 0; i < _db.UniqueCards.Count; i++)
                 {
-                    BgTrinketEntry tr = _db.Trinkets[i];
-                    if (tr.AvgPlacement <= 0f && string.IsNullOrEmpty(tr.Tip)) continue;
-                    if (Matches(query, tr.NameRu, tr.TextRu, tr.Tip))
+                    BgUniqueCardEntry u = _db.UniqueCards[i];
+                    string kindLabel = FormatUniqueKindShort(u.Kind);
+                    string kwLabel = BgDataCore.FormatKeywords(u.Keywords);
+                    string racesLabel = FormatRaceList(u.Races);
+                    if (Matches(query, u.NameRu, kindLabel, kwLabel, u.Keywords, racesLabel, u.OwnerHeroNameRu, u.TextRu))
                     {
-                        _filteredItems.Add(tr);
-                        _listBox.Items.Add(tr.NameRu +
-                            (tr.AvgPlacement > 0f ? (" (" + tr.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture) + ")") : ""));
+                        _filteredItems.Add(u);
+                        _listBox.Items.Add("[" + kindLabel + "] " + u.NameRu +
+                            (!string.IsNullOrEmpty(kwLabel) ? (" · " + kwLabel) : ""));
                     }
                 }
             }
             else if (_activeTab == 3)
-            {
-                _listCard.Title = Loc.T("Уникальные карты (вне Бестиария)", "Unique Cards (Non-Bestiary)");
-                for (int i = 0; i < _db.UniqueCards.Count; i++)
-                {
-                    BgUniqueCardEntry u = _db.UniqueCards[i];
-                    string kindLabel = u.Kind == "T7" ? Loc.T("Тир 7", "Tier 7")
-                        : (u.Kind == "Buddy" ? Loc.T("Компаньон", "Buddy")
-                        : (u.Kind == "Prize" ? Loc.T("Приз", "Prize") : Loc.T("Квест", "Quest")));
-                    if (Matches(query, u.NameRu, kindLabel, u.OwnerHeroNameRu, u.TextRu))
-                    {
-                        _filteredItems.Add(u);
-                        _listBox.Items.Add("[" + kindLabel + "] " + u.NameRu);
-                    }
-                }
-            }
-            else if (_activeTab == 4)
             {
                 _listCard.Title = Loc.T("Герои (Firestone тир-лист и кривые)", "Heroes (Firestone Tier List & Curves)");
                 for (int i = 0; i < _db.Heroes.Count; i++)
@@ -385,47 +377,60 @@ namespace SpeedModLauncher
                 if (!string.IsNullOrEmpty(c.WhenToCommit)) { sb.AppendLine(); sb.AppendLine(Loc.T("Когда заходить: ", "When to commit: ") + c.WhenToCommit); }
                 if (!string.IsNullOrEmpty(c.HowToPlay)) { sb.AppendLine(); sb.AppendLine(Loc.T("Как играть: ", "How to play: ") + c.HowToPlay); }
             }
-            else if (obj is BgDarkGiftEntry)
+            else if (obj is BgTimewarpEntry)
             {
-                BgDarkGiftEntry g = (BgDarkGiftEntry)obj;
-                _detailTitle.Text = g.NameRu;
-                _detailSub.Text = Loc.T("Окно ходов: ", "Turn window: ") + BgDataCore.FormatDarkGiftTurnWindow(g) +
-                    " (" + g.TurnGroup + ") · " + g.Category +
-                    (!string.IsNullOrEmpty(g.RestrictionRu) ? (Loc.T(" · Условие: ", " · Condition: ") + g.RestrictionRu) : "");
+                BgTimewarpEntry tw = (BgTimewarpEntry)obj;
+                _detailTitle.Text = tw.NameRu + (tw.IsNewS15 ? " [S15]" : "");
+                string races = FormatRaceList(tw.Races);
+                _detailSub.Text = BgDataCore.FormatWarpTier(tw) +
+                    " · " + tw.Cost + Loc.T(" Хронум", " Chronum") +
+                    " · " + BgDataCore.FormatCardKind(tw.CardKind) +
+                    ((tw.Atk > 0 || tw.Hp > 0) ? (" · " + tw.Atk + "/" + tw.Hp) : "") +
+                    (!string.IsNullOrEmpty(races) ? (" · " + races) : "");
                 sb.AppendLine(Loc.T("Эффект:", "Effect:"));
-                sb.AppendLine(g.TextRu);
-                if (!string.IsNullOrEmpty(g.RestrictionRu))
+                sb.AppendLine(tw.TextRu);
+                string kw = BgDataCore.FormatKeywords(tw.Keywords);
+                if (!string.IsNullOrEmpty(kw))
                 {
                     sb.AppendLine();
-                    sb.AppendLine(Loc.T("Условие появления: ", "Condition: ") + g.RestrictionRu);
+                    sb.AppendLine(Loc.T("Ключевые механики S15: ", "Season 15 Keywords: ") + kw);
+                }
+                if (tw.AvgPlacement > 0f || tw.DataPoints > 0)
+                {
+                    sb.AppendLine();
+                    sb.AppendLine(Loc.T("Статистика (Firestone):", "Stats (Firestone):"));
+                    if (tw.AvgPlacement > 0f)
+                    {
+                        sb.AppendLine("  " + Loc.T("Среднее место: ", "Avg Placement: ") + tw.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture));
+                    }
+                    if (tw.DataPoints > 0)
+                    {
+                        sb.AppendLine("  " + Loc.T("Игр в выборке: ", "Games played: ") + tw.DataPoints.ToString(CultureInfo.InvariantCulture));
+                    }
                 }
                 sb.AppendLine();
-                sb.AppendLine(Loc.T("Рекомендуемые синергии:", "Recommended synergies:"));
-                sb.AppendLine(g.SynergyTip);
-            }
-            else if (obj is BgTrinketEntry)
-            {
-                BgTrinketEntry tr = (BgTrinketEntry)obj;
-                _detailTitle.Text = tr.NameRu;
-                _detailSub.Text = (tr.AvgPlacement > 0f ? (Loc.T("Среднее место: ", "Avg Placement: ") + tr.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture)) : Loc.T("Нет статы", "No stats")) +
-                    (tr.PickRate > 0f ? (Loc.T(" · Пик: ", " · Pick: ") + (tr.PickRate * 100f).ToString("0.0", CultureInfo.InvariantCulture) + "%") : "") +
-                    (tr.DataPoints > 0 ? (Loc.T(" · Матчей: ", " · Games: ") + tr.DataPoints) : "");
-                sb.AppendLine(Loc.T("Описание:", "Description:"));
-                sb.AppendLine(tr.TextRu);
-                if (!string.IsNullOrEmpty(tr.Tip)) { sb.AppendLine(); sb.AppendLine(Loc.T("Совет (HSReplay / Firestone):", "Tip (HSReplay / Firestone):")); sb.AppendLine(tr.Tip); }
+                sb.AppendLine(tw.IsNewS15
+                    ? Loc.T("Новинка сезона 15: Искажённая Империя (патч 37.2).", "New in Season 15: Warped Empire (Patch 37.2).")
+                    : Loc.T("Возвращённая карта Хрономальной таверны (S15).", "Returning Timewarped Tavern card (S15)."));
             }
             else if (obj is BgUniqueCardEntry)
             {
                 BgUniqueCardEntry u = (BgUniqueCardEntry)obj;
                 _detailTitle.Text = u.NameRu;
-                string kindRu = u.Kind == "T7" ? Loc.T("Тир 7 (вне Бестиария)", "Tier 7 (Non-Bestiary)")
-                    : (u.Kind == "Buddy" ? Loc.T("Компаньон героя", "Hero Buddy")
-                    : (u.Kind == "Prize" ? Loc.T("Приз Новолуния", "Darkmoon Prize") : Loc.T("Награда за квест", "Quest Reward")));
+                string kindRu = FormatUniqueKindLong(u.Kind);
+                string races = FormatRaceList(u.Races);
                 _detailSub.Text = kindRu +
                     (u.Tier > 0 ? (" · T" + u.Tier) : "") +
                     ((u.Atk > 0 || u.Hp > 0) ? (" · " + u.Atk + "/" + u.Hp) : "") +
+                    (!string.IsNullOrEmpty(races) ? (" · " + races) : "") +
                     (!string.IsNullOrEmpty(u.OwnerHeroNameRu) ? (Loc.T(" · Герой: ", " · Hero: ") + u.OwnerHeroNameRu) : "");
                 sb.AppendLine(u.TextRu);
+                string kw = BgDataCore.FormatKeywords(u.Keywords);
+                if (!string.IsNullOrEmpty(kw))
+                {
+                    sb.AppendLine();
+                    sb.AppendLine(Loc.T("Ключевые механики S15: ", "Season 15 Keywords: ") + kw);
+                }
                 if (u.AvgPlacement > 0f)
                 {
                     sb.AppendLine();
@@ -468,6 +473,37 @@ namespace SpeedModLauncher
             }
 
             _detailBodyHost.InnerBox.Text = sb.ToString();
+        }
+
+        private static string FormatUniqueKindShort(string kind)
+        {
+            if (kind == "S15") return "S15";
+            if (kind == "T7") return Loc.T("Тир 7", "Tier 7");
+            if (kind == "Buddy") return Loc.T("Компаньон", "Buddy");
+            if (kind == "Prize") return Loc.T("Приз", "Prize");
+            return Loc.T("Квест", "Quest");
+        }
+
+        private static string FormatUniqueKindLong(string kind)
+        {
+            if (kind == "S15") return Loc.T("Механика S15 (пул таверны)", "S15 Mechanic (Tavern Pool)");
+            if (kind == "T7") return Loc.T("Тир 7 (вне Бестиария)", "Tier 7 (Non-Bestiary)");
+            if (kind == "Buddy") return Loc.T("Компаньон героя", "Hero Buddy");
+            if (kind == "Prize") return Loc.T("Приз Новолуния", "Darkmoon Prize");
+            return Loc.T("Награда за квест", "Quest Reward");
+        }
+
+        private static string FormatRaceList(List<int> races)
+        {
+            if (races == null || races.Count == 0) return string.Empty;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < races.Count; i++)
+            {
+                if (races[i] <= 0) continue;
+                if (sb.Length > 0) sb.Append(" / ");
+                sb.Append(BgDataCore.GetRaceNameRu(races[i]));
+            }
+            return sb.ToString();
         }
 
         private void AppendCardNames(StringBuilder sb, List<int> dbfs)
