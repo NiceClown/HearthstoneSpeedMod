@@ -197,10 +197,10 @@ namespace SpeedMod
 
                 Db = loaded;
                 RebuildIndices();
-                Debug.Log("[SpeedMod] BG database loaded: heroes=" + Db.Heroes.Count +
-                          ", comps=" + Db.Comps.Count +
-                          ", unique=" + Db.UniqueCards.Count +
-                          ", timewarped=" + Db.Timewarped.Count);
+                Debug.Log("[SpeedMod] BG database loaded: heroes=" + Db.Heroes.Count.ToString(CultureInfo.InvariantCulture) +
+                          ", comps=" + Db.Comps.Count.ToString(CultureInfo.InvariantCulture) +
+                          ", unique=" + Db.UniqueCards.Count.ToString(CultureInfo.InvariantCulture) +
+                          ", timewarped=" + Db.Timewarped.Count.ToString(CultureInfo.InvariantCulture));
             }
             catch (Exception ex)
             {
@@ -656,7 +656,7 @@ namespace SpeedMod
             string turn = string.Equals(tw.WarpTier, "Minor", StringComparison.OrdinalIgnoreCase)
                 ? ModEntry.Loc("Х6", "T6")
                 : ModEntry.Loc("Х9", "T9");
-            return turn + " · " + tw.Cost + ModEntry.Loc(" Хр", " Chr");
+            return turn + " · " + tw.Cost.ToString(CultureInfo.InvariantCulture) + ModEntry.Loc(" Хр", " Chr");
         }
 
         public static string FormatCardKind(string cardKind)
@@ -1292,7 +1292,7 @@ namespace SpeedMod
                     int atk;
                     int hp;
                     ReadMinionBuffedStats(ent, out atk, out hp);
-                    LastKnownLocalBoard.Add(name + " " + atk + "/" + hp);
+                    LastKnownLocalBoard.Add(name + " " + atk.ToString(CultureInfo.InvariantCulture) + "/" + hp.ToString(CultureInfo.InvariantCulture));
                 }
             }
 
@@ -2340,7 +2340,7 @@ namespace SpeedMod
                     continue;
                 }
 
-                string title = "[T" + c.Tier + "] " + c.Name +
+                string title = "[T" + c.Tier.ToString(CultureInfo.InvariantCulture) + "] " + c.Name +
                     (c.PrimaryTribe > 0 ? (" · " + BgDataStore.GetRaceNameRu(c.PrimaryTribe)) : "") +
                     (c.AvgPlacement > 0f ? (" (" + c.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture) + ")") : "");
 
@@ -2441,19 +2441,19 @@ namespace SpeedMod
                 {
                     string kw = BgDataStore.FormatKeywords(u.Keywords);
                     string rStr = BgDataStore.FormatRacesShort(u.Races);
-                    meta = (u.Tier > 0 ? ("T" + u.Tier) : "S15") +
-                        ((u.Atk > 0 || u.Hp > 0) ? (" · " + u.Atk + "/" + u.Hp) : "") +
+                    meta = (u.Tier > 0 ? ("T" + u.Tier.ToString(CultureInfo.InvariantCulture)) : "S15") +
+                        ((u.Atk > 0 || u.Hp > 0) ? (" · " + u.Atk.ToString(CultureInfo.InvariantCulture) + "/" + u.Hp.ToString(CultureInfo.InvariantCulture)) : "") +
                         (!string.IsNullOrEmpty(kw) ? (" · " + kw) : "") +
                         (!string.IsNullOrEmpty(rStr) ? (" · " + rStr) : "");
                 }
                 else if (u.Kind == "T7")
                 {
                     string rStr = u.Races != null && u.Races.Count > 0 ? BgDataStore.GetRaceShortRu(u.Races[0]) : ModEntry.Loc("Нейтр", "Neut");
-                    meta = "T7 · " + u.Atk + "/" + u.Hp + " · " + rStr;
+                    meta = "T7 · " + u.Atk.ToString(CultureInfo.InvariantCulture) + "/" + u.Hp.ToString(CultureInfo.InvariantCulture) + " · " + rStr;
                 }
                 else if (u.Kind == "Buddy")
                 {
-                    meta = "T" + u.Tier + " · " + u.Atk + "/" + u.Hp +
+                    meta = "T" + u.Tier.ToString(CultureInfo.InvariantCulture) + " · " + u.Atk.ToString(CultureInfo.InvariantCulture) + "/" + u.Hp.ToString(CultureInfo.InvariantCulture) +
                         (!string.IsNullOrEmpty(u.OwnerHeroNameRu) ? (" · " + u.OwnerHeroNameRu) : "");
                 }
                 else if (u.Kind == "Prize")
@@ -2797,8 +2797,8 @@ namespace SpeedMod
                     Rect row = new Rect(0, y, width, rowH);
                     GUI.DrawTexture(row, selected ? s_cardHighlightBg : s_cardBg, ScaleMode.StretchToFill, true);
 
-                    string line = "#" + p.Place + " " + p.HeroNameRu +
-                        " · T" + p.TechLevel + " · " + p.Hp + "+" + p.Armor + " HP" +
+                    string line = "#" + p.Place.ToString(CultureInfo.InvariantCulture) + " " + p.HeroNameRu +
+                        " · T" + p.TechLevel.ToString(CultureInfo.InvariantCulture) + " · " + p.Hp.ToString(CultureInfo.InvariantCulture) + "+" + p.Armor.ToString(CultureInfo.InvariantCulture) + " HP" +
                         (p.IsNextOpponent ? ModEntry.Loc(" [СЛЕД.]", " [NEXT]") : (p.IsLocalPlayer ? ModEntry.Loc(" [ВЫ]", " [YOU]") : "")) +
                         (hasSnap ? ModEntry.Loc(" [стол]", " [board]") : "");
 
@@ -2821,7 +2821,7 @@ namespace SpeedMod
             BgOpponentBoardSnapshot snap;
             if (s_selectedPlayerId > 0 && BgGameTracker.OpponentBoards.TryGetValue(s_selectedPlayerId, out snap))
             {
-                string hdr = ModEntry.Loc("Последний известный стол (ход ", "Last seen board (Turn ") + snap.TurnSeen + "):";
+                string hdr = ModEntry.Loc("Последний известный стол (ход ", "Last seen board (Turn ") + snap.TurnSeen.ToString(CultureInfo.InvariantCulture) + "):";
                 int cols = 4;
                 float gap = Mathf.Round(6f * scale);
                 float cW = Mathf.Floor((width - pad * 2f - gap * (cols - 1)) / cols);
@@ -2903,10 +2903,10 @@ namespace SpeedMod
                 GUI.DrawTexture(topHdr, s_headerBg, ScaleMode.StretchToFill, true);
 
                 string seenTxt = snap != null
-                    ? (ModEntry.Loc("Стол на ходе ", "Board on Turn ") + snap.TurnSeen)
+                    ? (ModEntry.Loc("Стол на ходе ", "Board on Turn ") + snap.TurnSeen.ToString(CultureInfo.InvariantCulture))
                     : ModEntry.Loc("Ещё не встречались в бою", "Not fought yet");
-                string title = "#" + opp.Place + " " + opp.HeroNameRu + " · T" + opp.TechLevel +
-                    " · " + opp.Hp + "+" + opp.Armor + " HP · " + seenTxt;
+                string title = "#" + opp.Place.ToString(CultureInfo.InvariantCulture) + " " + opp.HeroNameRu + " · T" + opp.TechLevel.ToString(CultureInfo.InvariantCulture) +
+                    " · " + opp.Hp.ToString(CultureInfo.InvariantCulture) + "+" + opp.Armor.ToString(CultureInfo.InvariantCulture) + " HP · " + seenTxt;
                 s_titleStyle.fontSize = Mathf.RoundToInt(12f * scale);
                 s_titleStyle.normal.textColor = new Color(0.96f, 0.84f, 0.51f, 1f);
                 GUI.Label(new Rect(px + pad, py + Mathf.Round(3f * scale), popupW - pad * 2f, headerH), title, s_titleStyle);
@@ -2990,7 +2990,7 @@ namespace SpeedMod
 
             if (rect.Contains(mouse))
             {
-                s_hoverTooltip = (mn.Golden ? ModEntry.Loc("[Золотая] ", "[Golden] ") : "") + mn.NameRu + " — " + mn.Atk + "/" + mn.Hp +
+                s_hoverTooltip = (mn.Golden ? ModEntry.Loc("[Золотая] ", "[Golden] ") : "") + mn.NameRu + " — " + mn.Atk.ToString(CultureInfo.InvariantCulture) + "/" + mn.Hp.ToString(CultureInfo.InvariantCulture) +
                     (!string.IsNullOrEmpty(mn.Keywords) ? (ModEntry.Loc("\nСвойства: ", "\nKeywords: ") + mn.Keywords) : "");
             }
         }
@@ -3071,7 +3071,7 @@ namespace SpeedMod
                 ? string.Format(CultureInfo.InvariantCulture,
                     ModEntry.Loc("Матчей: {0} · Ср. место: {1:0.00} · Топ-4: {2}% · 1-е: {3}%", "Matches: {0} · Avg: {1:0.00} · Top-4: {2}% · 1st: {3}%"),
                     matches.Count, (float)sumPlace / counted, (top4 * 100) / counted, (top1 * 100) / counted)
-                : (ModEntry.Loc("Записано матчей: ", "Matches recorded: ") + matches.Count);
+                : (ModEntry.Loc("Записано матчей: ", "Matches recorded: ") + matches.Count.ToString(CultureInfo.InvariantCulture));
 
             float sumH = Mathf.Round(28f * scale);
             if (!measureOnly)
@@ -3085,7 +3085,7 @@ namespace SpeedMod
             for (int i = 0; i < Math.Min(25, matches.Count); i++)
             {
                 BgMatchRecord r = matches[i];
-                string hLine = (r.Placement > 0 ? ("#" + r.Placement + " ") : "") + r.HeroName + " · " + r.Turns + ModEntry.Loc(" х. (", "t (") + r.DateUtc + ")";
+                string hLine = (r.Placement > 0 ? ("#" + r.Placement.ToString(CultureInfo.InvariantCulture) + " ") : "") + r.HeroName + " · " + r.Turns.ToString(CultureInfo.InvariantCulture) + ModEntry.Loc(" х. (", "t (") + r.DateUtc + ")";
                 string bLine = (r.FinalBoard != null && r.FinalBoard.Count > 0) ? string.Join(", ", r.FinalBoard.ToArray()) : string.Empty;
                 float h1 = s_bodyStyle.CalcHeight(new GUIContent(hLine), width - pad * 2f);
                 float h2 = bLine.Length > 0 ? s_mutedStyle.CalcHeight(new GUIContent(bLine), width - pad * 2f) : 0f;

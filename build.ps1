@@ -37,9 +37,19 @@ function Find-Hearthstone {
     }
 
     $candidates = @()
+    foreach ($regPath in @(
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Hearthstone',
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Hearthstone'
+    )) {
+        try {
+            $loc = (Get-ItemProperty -Path $regPath -ErrorAction SilentlyContinue).InstallLocation
+            if ($loc) { $candidates += $loc }
+        } catch { }
+    }
     foreach ($drive in (Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null })) {
         $candidates += (Join-Path $drive.Root 'Program Files (x86)\Hearthstone')
         $candidates += (Join-Path $drive.Root 'Program Files\Hearthstone')
+        $candidates += (Join-Path $drive.Root 'Games\Hearthstone')
     }
 
     foreach ($candidate in $candidates) {

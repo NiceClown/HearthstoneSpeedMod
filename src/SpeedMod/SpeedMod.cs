@@ -411,7 +411,7 @@ namespace SpeedMod
 
         private static string FormatKeysSummary()
         {
-            return s_keyDown + "/" + s_keyUp + "/" + s_keyReset + "/" + s_keyMax + "/" + s_keyReconnect + "/" + s_keyBgPanel;
+            return s_keyDown.ToString() + "/" + s_keyUp.ToString() + "/" + s_keyReset.ToString() + "/" + s_keyMax.ToString() + "/" + s_keyReconnect.ToString() + "/" + s_keyBgPanel.ToString();
         }
 
         private static void CheckReconnectSignal()
