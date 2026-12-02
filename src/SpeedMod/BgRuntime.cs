@@ -928,6 +928,15 @@ namespace SpeedMod
         public List<BgOpponentMinion> Minions = new List<BgOpponentMinion>();
     }
 
+    public sealed class BgLastCombatResult
+    {
+        public int OpponentPlayerId;
+        public string OpponentHeroCardId;
+        public int Turn;
+        public int Outcome; // 1=Win, -1=Loss, 0=Draw
+        public int Damage;
+    }
+
     public sealed class BgOpponentInfo
     {
         public int PlayerId;
@@ -940,6 +949,9 @@ namespace SpeedMod
         public string HeroNameRu;
         public bool IsNextOpponent;
         public bool IsLocalPlayer;
+        public float TileScreenX;
+        public float TileScreenY;
+        public bool HasTileScreenPos;
     }
 
     public static class BgGameTracker
@@ -955,6 +967,7 @@ namespace SpeedMod
         public static string AnomalyCardId;
         public static bool HeroBannerDismissed;
         public static int HoveredPlayerId;
+        public static BgLastCombatResult LastCombat;
 
         public static readonly List<int> LobbyRaces = new List<int>();
         public static readonly List<string> OfferedHeroCardIds = new List<string>();
@@ -966,6 +979,20 @@ namespace SpeedMod
         public static readonly List<BgOpponentInfo> Players = new List<BgOpponentInfo>();
         public static readonly Dictionary<int, BgOpponentBoardSnapshot> OpponentBoards = new Dictionary<int, BgOpponentBoardSnapshot>();
         public static readonly List<string> LastKnownLocalBoard = new List<string>();
+
+        private static float s_reconnectGraceUntil;
+        private static string s_savedLocalHero;
+        private static readonly List<string> s_savedLobbyHeroes = new List<string>();
+        private static readonly Dictionary<int, BgOpponentBoardSnapshot> s_savedBoards = new Dictionary<int, BgOpponentBoardSnapshot>();
+        private static BgLastCombatResult s_savedLastCombat;
+        private static bool s_reconnectRestoreAttempted;
+
+        private static bool s_wasInCombat;
+        private static int s_preCombatLocalTotal = -1;
+        private static int s_preCombatOppId;
+        private static string s_preCombatOppHeroCardId;
+        private static int s_preCombatOppTotal = -1;
+        private static int s_lastCombatTrackedTurn = -1;
 
         private static bool s_typesResolved;
         private static MethodInfo s_gameMgrGet;
@@ -995,11 +1022,16 @@ namespace SpeedMod
         private static MethodInfo s_plmGet;
         private static MethodInfo s_plmGetAllTiles;
         private static MethodInfo s_plmIsMousedOver;
+        private static MethodInfo s_plmGetCombatHist;
         private static FieldInfo s_plmMousedOverTileField;
         private static MethodInfo s_plcGetEntity;
         private static MethodInfo s_plcGetNextOpp;
         private static MethodInfo s_plcGetHeroName;
         private static MethodInfo s_plcIsMousedOver;
+        private static FieldInfo s_rciOwnerId;
+        private static FieldInfo s_rciOpponentId;
+        private static FieldInfo s_rciDamageTarget;
+        private static FieldInfo s_rciDamage;
 
         private static MethodInfo s_eGetEntityId;
         private static MethodInfo s_eGetCardId;
@@ -1023,6 +1055,111 @@ namespace SpeedMod
         private static int s_maxTurnSeen;
         private static bool s_trackerErrorLogged;
 
+        public static void NotifyReconnectRequested()
+        {
+            s_reconnectGraceUntil = Time.realtimeSinceStartup + 90f;
+            SaveReconnectSnapshot();
+        }
+
+        private static void SaveReconnectSnapshot()
+        {
+            if (OpponentBoards.Count == 0 && LastCombat == null)
+            {
+                return;
+            }
+
+            s_savedLocalHero = LocalHeroCardId;
+            s_savedLobbyHeroes.Clear();
+            s_savedLobbyHeroes.AddRange(LobbyHeroCardIds);
+
+            s_savedBoards.Clear();
+            foreach (KeyValuePair<int, BgOpponentBoardSnapshot> kv in OpponentBoards)
+            {
+                BgOpponentBoardSnapshot copy = new BgOpponentBoardSnapshot();
+                copy.PlayerId = kv.Value.PlayerId;
+                copy.TurnSeen = kv.Value.TurnSeen;
+                for (int i = 0; i < kv.Value.Minions.Count; i++)
+                {
+                    BgOpponentMinion m = kv.Value.Minions[i];
+                    BgOpponentMinion mc = new BgOpponentMinion();
+                    mc.EntityId = m.EntityId;
+                    mc.CardId = m.CardId;
+                    mc.NameRu = m.NameRu;
+                    mc.Atk = m.Atk;
+                    mc.Hp = m.Hp;
+                    mc.Golden = m.Golden;
+                    mc.Keywords = m.Keywords;
+                    copy.Minions.Add(mc);
+                }
+                s_savedBoards[kv.Key] = copy;
+            }
+
+            if (LastCombat != null)
+            {
+                s_savedLastCombat = new BgLastCombatResult();
+                s_savedLastCombat.OpponentPlayerId = LastCombat.OpponentPlayerId;
+                s_savedLastCombat.OpponentHeroCardId = LastCombat.OpponentHeroCardId;
+                s_savedLastCombat.Turn = LastCombat.Turn;
+                s_savedLastCombat.Outcome = LastCombat.Outcome;
+                s_savedLastCombat.Damage = LastCombat.Damage;
+            }
+        }
+
+        private static void TryRestoreReconnectSnapshot()
+        {
+            if (s_reconnectRestoreAttempted || s_savedBoards.Count == 0 && s_savedLastCombat == null)
+            {
+                return;
+            }
+
+            if (LocalPlayerId <= 0 || string.IsNullOrEmpty(LocalHeroCardId) || Players.Count < 2)
+            {
+                return;
+            }
+
+            bool grace = Time.realtimeSinceStartup <= s_reconnectGraceUntil;
+            if (!grace && Turn <= 1)
+            {
+                s_reconnectRestoreAttempted = true;
+                s_savedBoards.Clear();
+                s_savedLastCombat = null;
+                s_savedLobbyHeroes.Clear();
+                return;
+            }
+
+            if (Turn < 2 && !grace)
+            {
+                return;
+            }
+
+            int overlap = 0;
+            for (int i = 0; i < LobbyHeroCardIds.Count; i++)
+            {
+                if (s_savedLobbyHeroes.Contains(LobbyHeroCardIds[i]))
+                {
+                    overlap++;
+                }
+            }
+
+            bool sameHero = string.Equals(LocalHeroCardId, s_savedLocalHero, StringComparison.OrdinalIgnoreCase);
+            s_reconnectRestoreAttempted = true;
+            if (sameHero && (overlap >= 2 || grace))
+            {
+                foreach (KeyValuePair<int, BgOpponentBoardSnapshot> kv in s_savedBoards)
+                {
+                    if (!OpponentBoards.ContainsKey(kv.Key))
+                    {
+                        OpponentBoards[kv.Key] = kv.Value;
+                    }
+                }
+                if (LastCombat == null && s_savedLastCombat != null)
+                {
+                    LastCombat = s_savedLastCombat;
+                }
+                Debug.Log("[SpeedMod] Restored " + OpponentBoards.Count.ToString(CultureInfo.InvariantCulture) + " opponent boards after reconnect.");
+            }
+        }
+
         public static void Update()
         {
             try
@@ -1043,6 +1180,7 @@ namespace SpeedMod
                 {
                     if (InBgMatch)
                     {
+                        SaveReconnectSnapshot();
                         FinalizeMatchIfNeeded();
                         ResetMatchState();
                     }
@@ -1102,6 +1240,8 @@ namespace SpeedMod
 
                 UpdateLeaderboardTiles();
                 ScanEntities(gs, ge);
+                TryRestoreReconnectSnapshot();
+                UpdateLastCombatResult();
             }
             catch (Exception ex)
             {
@@ -1124,6 +1264,9 @@ namespace SpeedMod
 
             Players.Clear();
             LobbyHeroCardIds.Clear();
+
+            Camera cam = null;
+            try { cam = Camera.main; } catch { }
 
             foreach (object tile in tiles)
             {
@@ -1148,6 +1291,28 @@ namespace SpeedMod
                 info.IsNextOpponent = s_plcGetNextOpp != null && (bool)s_plcGetNextOpp.Invoke(tile, null);
                 info.IsLocalPlayer = (info.PlayerId != 0 && info.PlayerId == LocalPlayerId) || SafeBool(s_eIsControlledByLocal, ent);
 
+                try
+                {
+                    Component comp = tile as Component;
+                    if (cam != null && comp != null)
+                    {
+                        Vector3 sp = cam.WorldToScreenPoint(comp.transform.position);
+                        if (sp.z > 0f)
+                        {
+                            float sy = Screen.height - sp.y;
+                            if (sp.x > 0f && sp.x < Screen.width && sy > 0f && sy < Screen.height)
+                            {
+                                info.TileScreenX = sp.x;
+                                info.TileScreenY = sy;
+                                info.HasTileScreenPos = true;
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                }
+
                 if (info.IsLocalPlayer)
                 {
                     if (!string.IsNullOrEmpty(info.HeroCardId)) LocalHeroCardId = info.HeroCardId;
@@ -1169,6 +1334,146 @@ namespace SpeedMod
                 int bp = b.Place > 0 ? b.Place : 99;
                 return ap.CompareTo(bp);
             });
+        }
+
+        private static BgOpponentInfo FindPlayerById(int pid)
+        {
+            if (pid <= 0) return null;
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (Players[i].PlayerId == pid) return Players[i];
+            }
+            return null;
+        }
+
+        private static void UpdateLastCombatResult()
+        {
+            if (InCombat && !InShop)
+            {
+                if (!s_wasInCombat)
+                {
+                    s_wasInCombat = true;
+                    BgOpponentInfo localInfo = FindPlayerById(LocalPlayerId);
+                    s_preCombatLocalTotal = localInfo != null ? (localInfo.Hp + localInfo.Armor) : -1;
+                    s_preCombatOppId = 0;
+                    s_preCombatOppHeroCardId = null;
+                    s_preCombatOppTotal = -1;
+                    for (int i = 0; i < Players.Count; i++)
+                    {
+                        if (!Players[i].IsLocalPlayer && Players[i].IsNextOpponent)
+                        {
+                            s_preCombatOppId = Players[i].PlayerId;
+                            s_preCombatOppHeroCardId = Players[i].HeroCardId;
+                            s_preCombatOppTotal = Players[i].Hp + Players[i].Armor;
+                            break;
+                        }
+                    }
+                }
+                return;
+            }
+
+            // Read latest RecentCombatInfo from PlayerLeaderboardManager first, fallback to HP delta.
+            if (s_wasInCombat || (InShop && Turn >= 2 && s_lastCombatTrackedTurn < Turn))
+            {
+                bool capturedFromPlm = TryReadLastCombatFromLeaderboard();
+                if (!capturedFromPlm && s_wasInCombat && s_preCombatOppId > 0)
+                {
+                    BgOpponentInfo localAfter = FindPlayerById(LocalPlayerId);
+                    BgOpponentInfo oppAfter = FindPlayerById(s_preCombatOppId);
+                    if (localAfter != null && oppAfter != null && s_preCombatLocalTotal >= 0 && s_preCombatOppTotal >= 0)
+                    {
+                        int localLoss = Math.Max(0, s_preCombatLocalTotal - (localAfter.Hp + localAfter.Armor));
+                        int oppLoss = Math.Max(0, s_preCombatOppTotal - (oppAfter.Hp + oppAfter.Armor));
+                        BgLastCombatResult res = new BgLastCombatResult();
+                        res.OpponentPlayerId = s_preCombatOppId;
+                        res.OpponentHeroCardId = !string.IsNullOrEmpty(oppAfter.HeroCardId) ? oppAfter.HeroCardId : s_preCombatOppHeroCardId;
+                        res.Turn = Turn;
+                        if (oppLoss > 0 && localLoss == 0)
+                        {
+                            res.Outcome = 1;
+                            res.Damage = oppLoss;
+                        }
+                        else if (localLoss > 0 && oppLoss == 0)
+                        {
+                            res.Outcome = -1;
+                            res.Damage = localLoss;
+                        }
+                        else if (oppLoss > localLoss)
+                        {
+                            res.Outcome = 1;
+                            res.Damage = oppLoss;
+                        }
+                        else if (localLoss > oppLoss)
+                        {
+                            res.Outcome = -1;
+                            res.Damage = localLoss;
+                        }
+                        else
+                        {
+                            res.Outcome = 0;
+                            res.Damage = 0;
+                        }
+                        LastCombat = res;
+                        s_lastCombatTrackedTurn = Turn;
+                    }
+                }
+                s_wasInCombat = false;
+            }
+        }
+
+        private static bool TryReadLastCombatFromLeaderboard()
+        {
+            if (s_plmGet == null || s_plmGetCombatHist == null || s_rciOpponentId == null || LocalPlayerId <= 0)
+            {
+                return false;
+            }
+
+            try
+            {
+                object plm = s_plmGet.Invoke(null, null);
+                if (plm == null) return false;
+                IList list = s_plmGetCombatHist.Invoke(plm, new object[] { LocalPlayerId }) as IList;
+                if (list == null || list.Count == 0) return false;
+
+                object last = list[list.Count - 1];
+                if (last == null) return false;
+
+                int ownerId = Convert.ToInt32(s_rciOwnerId.GetValue(last));
+                int oppId = Convert.ToInt32(s_rciOpponentId.GetValue(last));
+                int dmgTarget = s_rciDamageTarget != null ? Convert.ToInt32(s_rciDamageTarget.GetValue(last)) : 0;
+                int dmg = s_rciDamage != null ? Convert.ToInt32(s_rciDamage.GetValue(last)) : 0;
+                if (oppId <= 0) return false;
+
+                BgLastCombatResult res = new BgLastCombatResult();
+                res.OpponentPlayerId = oppId;
+                BgOpponentInfo opp = FindPlayerById(oppId);
+                res.OpponentHeroCardId = opp != null ? opp.HeroCardId : null;
+                res.Turn = Turn;
+                res.Damage = Math.Max(0, dmg);
+                if (res.Damage == 0)
+                {
+                    res.Outcome = 0;
+                }
+                else if (dmgTarget == oppId)
+                {
+                    res.Outcome = 1;
+                }
+                else if (dmgTarget == ownerId || dmgTarget == LocalPlayerId)
+                {
+                    res.Outcome = -1;
+                }
+                else
+                {
+                    res.Outcome = 0;
+                }
+                LastCombat = res;
+                s_lastCombatTrackedTurn = Turn;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static void ScanEntities(object gs, object ge)
@@ -1308,6 +1613,13 @@ namespace SpeedMod
                 int combatPid = ResolveCombatOpponentPlayerId(enemyCombatHeroEnt, enemyCombatHeroCardId, ge);
                 if (combatPid > 0 && combatPid != LocalPlayerId)
                 {
+                    if (s_wasInCombat && s_preCombatOppId <= 0)
+                    {
+                        s_preCombatOppId = combatPid;
+                        s_preCombatOppHeroCardId = enemyCombatHeroCardId;
+                        BgOpponentInfo oppBefore = FindPlayerById(combatPid);
+                        if (oppBefore != null) s_preCombatOppTotal = oppBefore.Hp + oppBefore.Armor;
+                    }
                     BgOpponentBoardSnapshot existing;
                     bool hasExisting = OpponentBoards.TryGetValue(combatPid, out existing) &&
                         existing.TurnSeen == Turn && existing.Minions.Count > 0;
@@ -1604,6 +1916,14 @@ namespace SpeedMod
             AnomalyCardId = null;
             HeroBannerDismissed = false;
             HoveredPlayerId = 0;
+            LastCombat = null;
+            s_reconnectRestoreAttempted = false;
+            s_wasInCombat = false;
+            s_preCombatLocalTotal = -1;
+            s_preCombatOppId = 0;
+            s_preCombatOppHeroCardId = null;
+            s_preCombatOppTotal = -1;
+            s_lastCombatTrackedTurn = -1;
             s_matchRecorded = false;
             BgPortraitCache.Clear();
             s_maxTurnSeen = 0;
@@ -1716,7 +2036,17 @@ namespace SpeedMod
                 s_plmGet = plm.GetMethod("Get", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
                 s_plmGetAllTiles = plm.GetMethod("GetAllTiles", Type.EmptyTypes);
                 s_plmIsMousedOver = plm.GetMethod("IsMousedOver", Type.EmptyTypes);
+                s_plmGetCombatHist = plm.GetMethod("GetRecentCombatHistoryForPlayer", new Type[] { typeof(int) });
                 s_plmMousedOverTileField = plm.GetField("m_currentlyMousedOverTile", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            }
+
+            Type rci = FindType("PlayerLeaderboardRecentCombatsPanel+RecentCombatInfo");
+            if (rci != null)
+            {
+                s_rciOwnerId = rci.GetField("ownerId", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                s_rciOpponentId = rci.GetField("opponentId", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                s_rciDamageTarget = rci.GetField("damageTarget", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                s_rciDamage = rci.GetField("damage", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
             }
 
             Type plc = FindType("PlayerLeaderboardCard");
@@ -1845,6 +2175,9 @@ namespace SpeedMod
         private static Texture2D s_atkBgTex;
         private static Texture2D s_hpBgTex;
         private static Texture2D s_tooltipBg;
+        private static Texture2D s_memWinTex;
+        private static Texture2D s_memLossTex;
+        private static Texture2D s_memDrawTex;
 
         private static GUIStyle s_titleStyle;
         private static GUIStyle s_sectionStyle;
@@ -1919,6 +2252,13 @@ namespace SpeedMod
                 }
             }
 
+            // 3. Opponent Memory badge next to previous combat opponent's tile
+            if (settings.ShowOpponentMemory && BgGameTracker.InBgMatch &&
+                BgGameTracker.LastCombat != null && BgGameTracker.OfferedHeroCardIds.Count <= 1)
+            {
+                DrawOpponentMemoryBadge(scale);
+            }
+
             if (!IsOpen)
             {
                 if (!string.IsNullOrEmpty(s_hoverTooltip))
@@ -1953,7 +2293,7 @@ namespace SpeedMod
                         e.Use();
                         return;
                     }
-                    if (headerRect.Contains(mouse))
+                    if (!settings.LockOverlayPosition && headerRect.Contains(mouse))
                     {
                         s_dragging = true;
                         s_dragOffset = new Vector2(mouse.x - px, mouse.y - py);
@@ -1980,7 +2320,8 @@ namespace SpeedMod
             Color prev = GUI.color;
             try
             {
-                GUI.color = new Color(1f, 1f, 1f, 0.96f);
+                float panelAlpha = Mathf.Clamp(settings.OverlayOpacity, 0.35f, 1.0f);
+                GUI.color = new Color(1f, 1f, 1f, panelAlpha);
                 GUI.DrawTexture(panelRect, s_panelBg, ScaleMode.StretchToFill, true);
                 GUI.DrawTexture(headerRect, s_headerBg, ScaleMode.StretchToFill, true);
 
@@ -2797,10 +3138,30 @@ namespace SpeedMod
                     Rect row = new Rect(0, y, width, rowH);
                     GUI.DrawTexture(row, selected ? s_cardHighlightBg : s_cardBg, ScaleMode.StretchToFill, true);
 
+                    string memTag = string.Empty;
+                    if (BgGameTracker.LastCombat != null && !p.IsLocalPlayer &&
+                        (p.PlayerId == BgGameTracker.LastCombat.OpponentPlayerId ||
+                         (!string.IsNullOrEmpty(BgGameTracker.LastCombat.OpponentHeroCardId) &&
+                          string.Equals(p.HeroCardId, BgGameTracker.LastCombat.OpponentHeroCardId, StringComparison.OrdinalIgnoreCase))))
+                    {
+                        if (BgGameTracker.LastCombat.Outcome > 0)
+                        {
+                            memTag = " [+" + BgGameTracker.LastCombat.Damage.ToString(CultureInfo.InvariantCulture) + "]";
+                        }
+                        else if (BgGameTracker.LastCombat.Outcome < 0)
+                        {
+                            memTag = " [-" + BgGameTracker.LastCombat.Damage.ToString(CultureInfo.InvariantCulture) + "]";
+                        }
+                        else
+                        {
+                            memTag = " [0]";
+                        }
+                    }
+
                     string line = "#" + p.Place.ToString(CultureInfo.InvariantCulture) + " " + p.HeroNameRu +
                         " · T" + p.TechLevel.ToString(CultureInfo.InvariantCulture) + " · " + p.Hp.ToString(CultureInfo.InvariantCulture) + "+" + p.Armor.ToString(CultureInfo.InvariantCulture) + " HP" +
                         (p.IsNextOpponent ? ModEntry.Loc(" [СЛЕД.]", " [NEXT]") : (p.IsLocalPlayer ? ModEntry.Loc(" [ВЫ]", " [YOU]") : "")) +
-                        (hasSnap ? ModEntry.Loc(" [стол]", " [board]") : "");
+                        (hasSnap ? ModEntry.Loc(" [стол]", " [board]") : "") + memTag;
 
                     s_bodyStyle.normal.textColor = p.IsNextOpponent
                         ? new Color(1f, 0.78f, 0.35f, 1f)
@@ -2928,6 +3289,68 @@ namespace SpeedMod
                     GUI.Label(new Rect(px + pad, topHdr.yMax + Mathf.Round(4f * scale), popupW - pad * 2f, Mathf.Round(22f * scale)),
                         ModEntry.Loc("Последний стол появится после первого боя с этим соперником.", "Last board will appear after your first combat against this opponent."), s_mutedStyle);
                 }
+            }
+            finally
+            {
+                GUI.color = prev;
+            }
+        }
+
+        private static void DrawOpponentMemoryBadge(float scale)
+        {
+            BgLastCombatResult lc = BgGameTracker.LastCombat;
+            if (lc == null) return;
+
+            BgOpponentInfo opp = null;
+            for (int i = 0; i < BgGameTracker.Players.Count; i++)
+            {
+                BgOpponentInfo p = BgGameTracker.Players[i];
+                if (p.IsLocalPlayer) continue;
+                if ((lc.OpponentPlayerId > 0 && p.PlayerId == lc.OpponentPlayerId) ||
+                    (!string.IsNullOrEmpty(lc.OpponentHeroCardId) &&
+                     string.Equals(p.HeroCardId, lc.OpponentHeroCardId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    opp = p;
+                    break;
+                }
+            }
+
+            if (opp == null || !opp.HasTileScreenPos)
+            {
+                return;
+            }
+
+            string label = lc.Outcome > 0
+                ? ("+" + lc.Damage.ToString(CultureInfo.InvariantCulture))
+                : (lc.Outcome < 0
+                    ? ("-" + lc.Damage.ToString(CultureInfo.InvariantCulture))
+                    : "0");
+
+            float bw = Mathf.Round(34f * scale);
+            float bh = Mathf.Round(22f * scale);
+            float bx = Mathf.Max(4f, opp.TileScreenX - Mathf.Round(66f * scale));
+            float by = Mathf.Clamp(opp.TileScreenY - bh * 0.5f, 4f, Math.Max(4f, Screen.height - bh - 4f));
+
+            Texture2D border = lc.Outcome > 0 ? s_memWinTex : (lc.Outcome < 0 ? s_memLossTex : s_memDrawTex);
+            Color txtCol = lc.Outcome > 0
+                ? new Color(0.32f, 0.90f, 0.56f, 1f)
+                : (lc.Outcome < 0 ? new Color(0.95f, 0.38f, 0.42f, 1f) : new Color(0.76f, 0.74f, 0.70f, 1f));
+
+            Rect outer = new Rect(bx, by, bw, bh);
+            Rect inner = new Rect(bx + 1.5f, by + 1.5f, bw - 3f, bh - 3f);
+
+            GUI.depth = -960;
+            Color prev = GUI.color;
+            try
+            {
+                GUI.color = new Color(1f, 1f, 1f, 0.95f);
+                GUI.DrawTexture(outer, border, ScaleMode.StretchToFill, true);
+                GUI.DrawTexture(inner, s_panelBg, ScaleMode.StretchToFill, true);
+
+                s_badgeStyle.fontSize = Mathf.RoundToInt(11.5f * scale);
+                s_badgeStyle.fontStyle = FontStyle.Bold;
+                s_badgeStyle.normal.textColor = txtCol;
+                GUI.Label(outer, label, s_badgeStyle);
             }
             finally
             {
@@ -3141,18 +3564,21 @@ namespace SpeedMod
 
             if (s_panelBg == null)
             {
-                s_panelBg = MakeSolidTex(new Color(0.07f, 0.09f, 0.15f, 0.95f));
-                s_headerBg = MakeSolidTex(new Color(0.10f, 0.14f, 0.23f, 1f));
-                s_cardBg = MakeSolidTex(new Color(0.11f, 0.15f, 0.24f, 0.96f));
-                s_cardHighlightBg = MakeSolidTex(new Color(0.17f, 0.23f, 0.36f, 0.98f));
-                s_tabNormal = MakeSolidTex(new Color(0.13f, 0.17f, 0.27f, 1f));
-                s_tabActive = MakeSolidTex(new Color(0.24f, 0.20f, 0.12f, 1f));
-                s_goldBorderTex = MakeSolidTex(new Color(0.84f, 0.66f, 0.31f, 0.85f));
-                s_shieldBorderTex = MakeSolidTex(new Color(0.32f, 0.78f, 0.98f, 0.90f));
-                s_slateBorderTex = MakeSolidTex(new Color(0.28f, 0.35f, 0.48f, 0.90f));
-                s_atkBgTex = MakeSolidTex(new Color(0.68f, 0.42f, 0.08f, 0.94f));
-                s_hpBgTex = MakeSolidTex(new Color(0.64f, 0.14f, 0.16f, 0.94f));
-                s_tooltipBg = MakeSolidTex(new Color(0.06f, 0.08f, 0.14f, 0.97f));
+                s_panelBg = MakeSolidTex(new Color(0.085f, 0.075f, 0.065f, 0.96f));
+                s_headerBg = MakeSolidTex(new Color(0.115f, 0.100f, 0.085f, 1f));
+                s_cardBg = MakeSolidTex(new Color(0.130f, 0.115f, 0.098f, 0.96f));
+                s_cardHighlightBg = MakeSolidTex(new Color(0.185f, 0.160f, 0.130f, 0.98f));
+                s_tabNormal = MakeSolidTex(new Color(0.145f, 0.125f, 0.105f, 1f));
+                s_tabActive = MakeSolidTex(new Color(0.250f, 0.195f, 0.105f, 1f));
+                s_goldBorderTex = MakeSolidTex(new Color(0.90f, 0.66f, 0.23f, 0.90f));
+                s_shieldBorderTex = MakeSolidTex(new Color(0.15f, 0.72f, 0.68f, 0.92f));
+                s_slateBorderTex = MakeSolidTex(new Color(0.28f, 0.24f, 0.20f, 0.90f));
+                s_atkBgTex = MakeSolidTex(new Color(0.72f, 0.45f, 0.09f, 0.95f));
+                s_hpBgTex = MakeSolidTex(new Color(0.66f, 0.15f, 0.17f, 0.95f));
+                s_tooltipBg = MakeSolidTex(new Color(0.075f, 0.065f, 0.055f, 0.98f));
+                s_memWinTex = MakeSolidTex(new Color(0.24f, 0.78f, 0.49f, 0.96f));
+                s_memLossTex = MakeSolidTex(new Color(0.88f, 0.34f, 0.39f, 0.96f));
+                s_memDrawTex = MakeSolidTex(new Color(0.46f, 0.43f, 0.39f, 0.92f));
             }
 
             if (s_titleStyle == null)
@@ -3167,11 +3593,11 @@ namespace SpeedMod
 
                 s_bodyStyle = new GUIStyle();
                 s_bodyStyle.wordWrap = true;
-                s_bodyStyle.normal.textColor = new Color(0.92f, 0.94f, 0.98f, 1f);
+                s_bodyStyle.normal.textColor = new Color(0.95f, 0.93f, 0.88f, 1f);
 
                 s_mutedStyle = new GUIStyle();
                 s_mutedStyle.wordWrap = true;
-                s_mutedStyle.normal.textColor = new Color(0.62f, 0.69f, 0.82f, 1f);
+                s_mutedStyle.normal.textColor = new Color(0.68f, 0.63f, 0.56f, 1f);
 
                 s_tabStyle = new GUIStyle();
                 s_tabStyle.alignment = TextAnchor.MiddleCenter;

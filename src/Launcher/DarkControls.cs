@@ -27,29 +27,34 @@ namespace SpeedModLauncher
             {
             }
         }
-        public static readonly Color Bg = Color.FromArgb(15, 20, 32);
-        public static readonly Color HeaderBg = Color.FromArgb(19, 27, 46);
-        public static readonly Color CardBg = Color.FromArgb(23, 31, 48);
-        public static readonly Color CardBorder = Color.FromArgb(39, 52, 79);
-        public static readonly Color InputBg = Color.FromArgb(14, 20, 34);
-        public static readonly Color InputBorder = Color.FromArgb(46, 62, 94);
+        public static readonly Color Bg = Color.FromArgb(18, 16, 14);
+        public static readonly Color HeaderBg = Color.FromArgb(24, 21, 18);
+        public static readonly Color SidebarBg = Color.FromArgb(22, 19, 16);
+        public static readonly Color CardBg = Color.FromArgb(31, 27, 23);
+        public static readonly Color CardBorder = Color.FromArgb(53, 45, 36);
+        public static readonly Color InputBg = Color.FromArgb(20, 17, 15);
+        public static readonly Color InputBorder = Color.FromArgb(66, 56, 46);
 
-        public static readonly Color TextPrimary = Color.FromArgb(238, 242, 250);
-        public static readonly Color TextMuted = Color.FromArgb(142, 157, 184);
-        public static readonly Color TextDim = Color.FromArgb(95, 110, 138);
+        public static readonly Color TextPrimary = Color.FromArgb(242, 236, 225);
+        public static readonly Color TextMuted = Color.FromArgb(168, 156, 139);
+        public static readonly Color TextDim = Color.FromArgb(114, 104, 91);
 
-        public static readonly Color Gold = Color.FromArgb(230, 184, 92);
-        public static readonly Color GoldBright = Color.FromArgb(246, 214, 129);
-        public static readonly Color GoldBg = Color.FromArgb(54, 42, 20);
-        public static readonly Color GoldBorder = Color.FromArgb(176, 136, 56);
+        public static readonly Color Gold = Color.FromArgb(229, 169, 59);
+        public static readonly Color GoldBright = Color.FromArgb(246, 206, 120);
+        public static readonly Color GoldBg = Color.FromArgb(52, 40, 20);
+        public static readonly Color GoldBorder = Color.FromArgb(174, 125, 40);
 
-        public static readonly Color Blue = Color.FromArgb(45, 116, 218);
-        public static readonly Color BlueHover = Color.FromArgb(62, 138, 244);
-        public static readonly Color BlueDown = Color.FromArgb(34, 91, 176);
+        public static readonly Color Teal = Color.FromArgb(28, 163, 156);
+        public static readonly Color TealHover = Color.FromArgb(39, 190, 182);
+        public static readonly Color TealDown = Color.FromArgb(20, 128, 122);
 
-        public static readonly Color Green = Color.FromArgb(52, 199, 123);
-        public static readonly Color Amber = Color.FromArgb(240, 180, 76);
-        public static readonly Color Red = Color.FromArgb(232, 93, 104);
+        public static readonly Color Blue = Teal;
+        public static readonly Color BlueHover = TealHover;
+        public static readonly Color BlueDown = TealDown;
+
+        public static readonly Color Green = Color.FromArgb(60, 198, 126);
+        public static readonly Color Amber = Color.FromArgb(240, 173, 78);
+        public static readonly Color Red = Color.FromArgb(224, 90, 102);
 
         public static GraphicsPath RoundedRect(RectangleF bounds, float radius)
         {
@@ -83,7 +88,9 @@ namespace SpeedModLauncher
         Secondary,
         Subtle,
         Danger,
-        IconCompact
+        IconCompact,
+        NavItem,
+        NavActive
     }
 
     internal enum IconKind
@@ -151,7 +158,7 @@ namespace SpeedModLauncher
                         TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
                 }
 
-                using (Pen sep = new Pen(Color.FromArgb(34, 46, 70), 1f))
+                using (Pen sep = new Pen(Color.FromArgb(48, 41, 33), 1f))
                 {
                     g.DrawLine(sep, 16, 33, Width - 16, 33);
                 }
@@ -276,7 +283,20 @@ namespace SpeedModLauncher
             using (Pen pen = new Pen(border, 1f))
             {
                 g.FillPath(bg, path);
-                g.DrawPath(pen, path);
+                if (border != Color.Transparent)
+                {
+                    g.DrawPath(pen, path);
+                }
+            }
+
+            if (_style == ButtonStyle.NavActive)
+            {
+                RectangleF barRect = new RectangleF(1.5f, 7f, 3.2f, Math.Max(8f, Height - 14f));
+                using (GraphicsPath bp = Theme.RoundedRect(barRect, 1.5f))
+                using (SolidBrush ab = new SolidBrush(Theme.Gold))
+                {
+                    g.FillPath(ab, bp);
+                }
             }
 
             if (Focused && Enabled)
@@ -292,9 +312,20 @@ namespace SpeedModLauncher
             bool hasText = !string.IsNullOrEmpty(Text);
             int iconSize = Math.Min(15, Math.Max(11, Height - 14));
 
+            if (_style == ButtonStyle.NavItem || _style == ButtonStyle.NavActive)
+            {
+                if (hasText)
+                {
+                    Rectangle textRect = new Rectangle(14, 0, Math.Max(10, Width - 20), Height);
+                    TextRenderer.DrawText(g, Text, Font, textRect, textColor,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                }
+                return;
+            }
+
             if (_icon != IconKind.None && hasText)
             {
-                Size textSz = TextRenderer.MeasureText(g, Text, Font, new Size(Width, Height), TextFormatFlags.NoPadding);
+                Size textSz = TextRenderer.MeasureText(g, Text, Font, new Size(Width, Height), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 int gap = 6;
                 int totalW = iconSize + gap + textSz.Width;
                 float startX = (Width - totalW) * 0.5f;
@@ -303,7 +334,7 @@ namespace SpeedModLauncher
                 DrawVectorIcon(g, _icon, new RectangleF(startX, iconY, iconSize, iconSize), textColor);
                 Rectangle textRect = new Rectangle((int)Math.Round(startX + iconSize + gap), 0, textSz.Width + 6, Height);
                 TextRenderer.DrawText(g, Text, Font, textRect, textColor,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
             }
             else if (_icon != IconKind.None)
             {
@@ -314,7 +345,7 @@ namespace SpeedModLauncher
             else if (hasText)
             {
                 TextRenderer.DrawText(g, Text, Font, ClientRectangle, textColor,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
         }
 
@@ -322,52 +353,65 @@ namespace SpeedModLauncher
         {
             if (!Enabled)
             {
-                fill = Color.FromArgb(28, 36, 54);
-                border = Color.FromArgb(40, 50, 74);
+                fill = Color.FromArgb(26, 22, 19);
+                border = Color.FromArgb(44, 38, 31);
                 textColor = Theme.TextDim;
                 return;
             }
 
             switch (_style)
             {
+                case ButtonStyle.NavActive:
+                    fill = _pressed ? Color.FromArgb(44, 36, 26) : Color.FromArgb(39, 33, 25);
+                    border = Theme.GoldBorder;
+                    textColor = Theme.GoldBright;
+                    break;
+
+                case ButtonStyle.NavItem:
+                    fill = _pressed ? Color.FromArgb(30, 26, 21)
+                        : (_hovered ? Color.FromArgb(34, 29, 24) : Theme.SidebarBg);
+                    border = _hovered ? Theme.CardBorder : Color.Transparent;
+                    textColor = _hovered ? Theme.TextPrimary : Theme.TextMuted;
+                    break;
+
                 case ButtonStyle.PrimaryBlue:
-                    fill = _pressed ? Theme.BlueDown : (_hovered ? Theme.BlueHover : Theme.Blue);
-                    border = _hovered ? Color.FromArgb(110, 174, 255) : Color.FromArgb(66, 134, 228);
-                    textColor = Color.White;
+                    fill = _pressed ? Theme.TealDown : (_hovered ? Theme.TealHover : Theme.Teal);
+                    border = _hovered ? Color.FromArgb(88, 226, 218) : Color.FromArgb(42, 186, 178);
+                    textColor = Color.FromArgb(14, 20, 19);
                     break;
 
                 case ButtonStyle.GoldAccent:
-                    fill = _pressed ? Color.FromArgb(148, 108, 34)
-                        : (_hovered ? Color.FromArgb(208, 158, 62) : Color.FromArgb(182, 136, 48));
+                    fill = _pressed ? Color.FromArgb(172, 118, 30)
+                        : (_hovered ? Color.FromArgb(240, 182, 72) : Color.FromArgb(220, 158, 48));
                     border = _hovered ? Theme.GoldBright : Theme.Gold;
-                    textColor = Color.FromArgb(18, 22, 32);
+                    textColor = Color.FromArgb(20, 16, 12);
                     break;
 
                 case ButtonStyle.Danger:
-                    fill = _pressed ? Color.FromArgb(88, 32, 42)
-                        : (_hovered ? Color.FromArgb(72, 30, 40) : Color.FromArgb(42, 26, 36));
-                    border = _hovered ? Theme.Red : Color.FromArgb(156, 62, 74);
-                    textColor = _hovered ? Color.FromArgb(255, 200, 205) : Color.FromArgb(240, 148, 156);
+                    fill = _pressed ? Color.FromArgb(84, 30, 36)
+                        : (_hovered ? Color.FromArgb(68, 28, 34) : Color.FromArgb(42, 24, 28));
+                    border = _hovered ? Theme.Red : Color.FromArgb(148, 58, 66);
+                    textColor = _hovered ? Color.FromArgb(255, 205, 210) : Color.FromArgb(236, 146, 154);
                     break;
 
                 case ButtonStyle.Subtle:
-                    fill = _pressed ? Color.FromArgb(20, 27, 42)
-                        : (_hovered ? Color.FromArgb(34, 45, 70) : Color.FromArgb(26, 35, 54));
+                    fill = _pressed ? Color.FromArgb(22, 19, 16)
+                        : (_hovered ? Color.FromArgb(42, 36, 30) : Color.FromArgb(29, 25, 21));
                     border = _hovered ? Theme.GoldBorder : Theme.InputBorder;
                     textColor = _hovered ? Theme.TextPrimary : Theme.TextMuted;
                     break;
 
                 case ButtonStyle.IconCompact:
-                    fill = _pressed ? Color.FromArgb(18, 25, 40)
-                        : (_hovered ? Color.FromArgb(39, 53, 82) : Color.FromArgb(28, 38, 60));
+                    fill = _pressed ? Color.FromArgb(22, 19, 16)
+                        : (_hovered ? Color.FromArgb(44, 38, 31) : Color.FromArgb(31, 27, 22));
                     border = _hovered ? Theme.Gold : Theme.InputBorder;
                     textColor = Theme.TextPrimary;
                     break;
 
                 default: // Secondary
-                    fill = _pressed ? Color.FromArgb(24, 32, 50)
-                        : (_hovered ? Color.FromArgb(42, 56, 86) : Color.FromArgb(32, 43, 66));
-                    border = _hovered ? Theme.Gold : Color.FromArgb(58, 76, 112);
+                    fill = _pressed ? Color.FromArgb(26, 22, 19)
+                        : (_hovered ? Color.FromArgb(46, 40, 33) : Color.FromArgb(36, 31, 26));
+                    border = _hovered ? Theme.Gold : Color.FromArgb(72, 62, 50);
                     textColor = Theme.TextPrimary;
                     break;
             }
@@ -634,7 +678,7 @@ namespace SpeedModLauncher
             // Integer speed tick marks below track
             int minTick = (int)Math.Ceiling(_min);
             int maxTick = (int)Math.Floor(_max);
-            using (Pen tickPen = new Pen(Color.FromArgb(60, 76, 108), 1f))
+            using (Pen tickPen = new Pen(Color.FromArgb(78, 68, 56), 1f))
             {
                 for (int t = minTick; t <= maxTick; t++)
                 {
@@ -657,7 +701,7 @@ namespace SpeedModLauncher
                 }
             }
 
-            using (SolidBrush thumbFill = new SolidBrush(Color.FromArgb(24, 34, 54)))
+            using (SolidBrush thumbFill = new SolidBrush(Color.FromArgb(30, 25, 21)))
             using (Pen thumbRing = new Pen(Enabled ? Theme.GoldBright : Theme.TextDim, 2.2f))
             {
                 g.FillEllipse(thumbFill, thumbX - thumbR, thumbY - thumbR, thumbR * 2f, thumbR * 2f);
@@ -737,39 +781,245 @@ namespace SpeedModLauncher
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.Clear(BackColor);
 
-            int swW = 36;
-            int swH = 18;
+            float swX = 1f;
+            float swW = 40f;
+            float swH = 18f;
             float swY = (Height - swH) * 0.5f;
-            RectangleF swRect = new RectangleF(0.5f, swY, swW, swH);
+            float cy = Height * 0.5f;
+            RectangleF swRect = new RectangleF(swX, swY, swW, swH);
 
-            Color trackFill = _checked ? Theme.Blue : Theme.InputBg;
-            Color trackBorder = _checked
-                ? (_hovered ? Theme.GoldBright : Color.FromArgb(74, 148, 248))
-                : (_hovered ? Theme.GoldBorder : Theme.InputBorder);
+            bool isOn = _checked && Enabled;
+            bool isHot = _hovered && Enabled;
 
-            using (GraphicsPath path = Theme.RoundedRect(swRect, swH * 0.5f))
-            using (SolidBrush tb = new SolidBrush(trackFill))
-            using (Pen tp = new Pen(trackBorder, 1f))
+            // 1. Carved stone tablet track
+            using (GraphicsPath trackPath = CreateChamferedRect(swRect, 4.2f))
             {
-                g.FillPath(tb, path);
-                g.DrawPath(tp, path);
+                if (isOn)
+                {
+                    using (LinearGradientBrush tb = new LinearGradientBrush(
+                        new PointF(swX, swY), new PointF(swX + swW, swY),
+                        Color.FromArgb(14, 52, 50), Color.FromArgb(26, 138, 132)))
+                    using (Pen tp = new Pen(isHot ? Theme.GoldBright : Theme.GoldBorder, 1.2f))
+                    {
+                        g.FillPath(tb, trackPath);
+                        g.DrawPath(tp, trackPath);
+                    }
+                    using (Pen glint = new Pen(Color.FromArgb(50, 140, 245, 238), 1f))
+                    {
+                        g.DrawLine(glint, swX + 5f, swY + 1.4f, swX + swW - 5f, swY + 1.4f);
+                    }
+                    DrawTrackRune(g, swX + 11.5f, cy, true, Enabled);
+                }
+                else
+                {
+                    using (LinearGradientBrush tb = new LinearGradientBrush(
+                        new PointF(swX, swY), new PointF(swX, swY + swH),
+                        Color.FromArgb(14, 12, 10), Color.FromArgb(27, 23, 19)))
+                    using (Pen tp = new Pen(isHot ? Theme.GoldBorder : Color.FromArgb(78, 66, 52), 1.1f))
+                    {
+                        g.FillPath(tb, trackPath);
+                        g.DrawPath(tp, trackPath);
+                    }
+                    DrawTrackRune(g, swX + swW - 11.5f, cy, false, Enabled);
+                }
             }
 
-            float knobD = swH - 4f;
-            float knobX = _checked ? (swW - knobD - 2f) : 2.5f;
-            float knobY = swY + 2f;
-            using (SolidBrush kb = new SolidBrush(_checked ? Color.White : Theme.TextMuted))
+            // Corner bronze/gold rivets at chamfer intersections
+            Color rivetColor = isOn ? Color.FromArgb(215, 176, 98) : Color.FromArgb(88, 75, 60);
+            using (SolidBrush rb = new SolidBrush(rivetColor))
             {
-                g.FillEllipse(kb, knobX, knobY, knobD, knobD);
+                float cOff = 3.2f;
+                g.FillEllipse(rb, swX + cOff - 0.75f, swY + cOff - 0.75f, 1.5f, 1.5f);
+                g.FillEllipse(rb, swRect.Right - cOff - 0.75f, swY + cOff - 0.75f, 1.5f, 1.5f);
+                g.FillEllipse(rb, swRect.Right - cOff - 0.75f, swRect.Bottom - cOff - 0.75f, 1.5f, 1.5f);
+                g.FillEllipse(rb, swX + cOff - 0.75f, swRect.Bottom - cOff - 0.75f, 1.5f, 1.5f);
             }
 
+            // 2. Octagonal rune-stone medallion knob
+            float knobR = 9.4f;
+            float cx = _checked ? (swX + swW - knobR) : (swX + knobR);
+
+            using (GraphicsPath shadowPath = CreateOctagon(cx + 0.6f, cy + 1.0f, knobR))
+            using (SolidBrush sb = new SolidBrush(Color.FromArgb(140, 6, 5, 4)))
+            {
+                g.FillPath(sb, shadowPath);
+            }
+
+            if (isOn || isHot)
+            {
+                Color auraColor = Color.FromArgb(isHot ? 65 : 40, _checked ? Theme.TealHover : Theme.Gold);
+                using (GraphicsPath auraPath = CreateOctagon(cx, cy, knobR + 2.0f))
+                using (SolidBrush ab = new SolidBrush(auraColor))
+                {
+                    g.FillPath(ab, auraPath);
+                }
+            }
+
+            using (GraphicsPath bezelPath = CreateOctagon(cx, cy, knobR))
+            {
+                Color b1 = isOn ? Color.FromArgb(250, 218, 136) : Color.FromArgb(108, 95, 79);
+                Color b2 = isOn ? Color.FromArgb(136, 90, 22) : Color.FromArgb(42, 36, 30);
+                Color bStroke = isOn
+                    ? (isHot ? Theme.GoldBright : Color.FromArgb(72, 46, 12))
+                    : (isHot ? Theme.GoldBorder : Color.FromArgb(24, 20, 17));
+                using (LinearGradientBrush bb = new LinearGradientBrush(
+                    new PointF(cx - knobR, cy - knobR), new PointF(cx + knobR, cy + knobR), b1, b2))
+                using (Pen bp = new Pen(bStroke, 1f))
+                {
+                    g.FillPath(bb, bezelPath);
+                    g.DrawPath(bp, bezelPath);
+                }
+            }
+
+            float innerR = knobR - 2.4f;
+            using (GraphicsPath wellPath = CreateOctagon(cx, cy, innerR))
+            {
+                Color w1 = isOn ? Color.FromArgb(12, 62, 60) : Color.FromArgb(30, 25, 21);
+                Color w2 = isOn ? Color.FromArgb(28, 158, 150) : Color.FromArgb(17, 14, 12);
+                Color wRim = isOn ? Color.FromArgb(95, 165, 250, 244) : Color.FromArgb(95, 8, 7, 6);
+                using (LinearGradientBrush wb = new LinearGradientBrush(
+                    new PointF(cx - innerR, cy - innerR), new PointF(cx + innerR, cy + innerR), w1, w2))
+                using (Pen wp = new Pen(wRim, 0.9f))
+                {
+                    g.FillPath(wb, wellPath);
+                    g.DrawPath(wp, wellPath);
+                }
+            }
+
+            DrawHearthstoneSwirlRune(g, cx, cy, 4.9f, _checked, Enabled);
+
+            // 3. Label text
             if (!string.IsNullOrEmpty(Text))
             {
-                Rectangle textRect = new Rectangle(swW + 8, 0, Math.Max(10, Width - swW - 8), Height);
+                int textX = (int)(swX + swW) + 8;
+                Rectangle textRect = new Rectangle(textX, 0, Math.Max(10, Width - textX), Height);
                 TextRenderer.DrawText(g, Text, Font, textRect, Enabled ? ForeColor : Theme.TextDim,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+        }
+
+        private static GraphicsPath CreateChamferedRect(RectangleF r, float chamfer)
+        {
+            GraphicsPath path = new GraphicsPath();
+            float c = Math.Min(chamfer, Math.Min(r.Width, r.Height) * 0.4f);
+            PointF[] pts = new PointF[]
+            {
+                new PointF(r.Left + c, r.Top),
+                new PointF(r.Right - c, r.Top),
+                new PointF(r.Right, r.Top + c),
+                new PointF(r.Right, r.Bottom - c),
+                new PointF(r.Right - c, r.Bottom),
+                new PointF(r.Left + c, r.Bottom),
+                new PointF(r.Left, r.Bottom - c),
+                new PointF(r.Left, r.Top + c)
+            };
+            path.AddPolygon(pts);
+            return path;
+        }
+
+        private static GraphicsPath CreateOctagon(float cx, float cy, float radius)
+        {
+            GraphicsPath path = new GraphicsPath();
+            PointF[] pts = new PointF[8];
+            for (int i = 0; i < 8; i++)
+            {
+                double ang = (i * 45.0 + 22.5) * Math.PI / 180.0;
+                pts[i] = new PointF(cx + (float)Math.Cos(ang) * radius, cy + (float)Math.Sin(ang) * radius);
+            }
+            path.AddPolygon(pts);
+            return path;
+        }
+
+        private static void DrawTrackRune(Graphics g, float cx, float cy, bool lit, bool enabled)
+        {
+            float dx = 2.5f;
+            float dy = 3.5f;
+            PointF[] diamond = new PointF[]
+            {
+                new PointF(cx, cy - dy),
+                new PointF(cx + dx, cy),
+                new PointF(cx, cy + dy),
+                new PointF(cx - dx, cy)
+            };
+
+            if (lit && enabled)
+            {
+                using (Pen glowPen = new Pen(Color.FromArgb(85, 48, 232, 222), 2.2f))
+                using (Pen corePen = new Pen(Color.FromArgb(225, 198, 255, 250), 1.1f))
+                {
+                    glowPen.LineJoin = LineJoin.Round;
+                    corePen.LineJoin = LineJoin.Round;
+                    g.DrawPolygon(glowPen, diamond);
+                    g.DrawLine(glowPen, cx - 5.6f, cy, cx - 3.6f, cy);
+                    g.DrawLine(glowPen, cx + 3.6f, cy, cx + 5.6f, cy);
+                    g.DrawPolygon(corePen, diamond);
+                    g.DrawLine(corePen, cx - 5.6f, cy, cx - 3.6f, cy);
+                    g.DrawLine(corePen, cx + 3.6f, cy, cx + 5.6f, cy);
+                }
+            }
+            else
+            {
+                using (Pen dimPen = new Pen(Color.FromArgb(74, 64, 53), 1.0f))
+                {
+                    dimPen.LineJoin = LineJoin.Round;
+                    g.DrawPolygon(dimPen, diamond);
+                    g.DrawLine(dimPen, cx - 5.6f, cy, cx - 3.6f, cy);
+                    g.DrawLine(dimPen, cx + 3.6f, cy, cx + 5.6f, cy);
+                }
+            }
+        }
+
+        private static void DrawHearthstoneSwirlRune(Graphics g, float cx, float cy, float maxRadius, bool lit, bool enabled)
+        {
+            const int count = 26;
+            PointF[] pts = new PointF[count];
+            double startAngle = 0.90 * Math.PI;
+            double sweepAngle = -2.35 * Math.PI;
+            for (int i = 0; i < count; i++)
+            {
+                float t = (float)i / (count - 1);
+                float r = 0.35f + (maxRadius - 0.35f) * t;
+                double ang = startAngle + sweepAngle * t;
+                pts[i] = new PointF(cx + (float)Math.Cos(ang) * r, cy + (float)Math.Sin(ang) * r);
+            }
+
+            if (lit && enabled)
+            {
+                using (Pen glowPen = new Pen(Color.FromArgb(95, 42, 232, 222), 2.6f))
+                using (Pen corePen = new Pen(Color.FromArgb(245, 236, 255, 252), 1.35f))
+                {
+                    glowPen.StartCap = LineCap.Round;
+                    glowPen.EndCap = LineCap.Round;
+                    corePen.StartCap = LineCap.Round;
+                    corePen.EndCap = LineCap.Round;
+                    g.DrawCurve(glowPen, pts, 0.45f);
+                    g.DrawCurve(corePen, pts, 0.45f);
+                }
+                using (SolidBrush spark = new SolidBrush(Color.FromArgb(255, 255, 246, 206)))
+                {
+                    g.FillEllipse(spark, cx - 0.9f, cy - 0.9f, 1.8f, 1.8f);
+                }
+            }
+            else
+            {
+                PointF[] shadowPts = new PointF[count];
+                for (int i = 0; i < count; i++)
+                {
+                    shadowPts[i] = new PointF(pts[i].X + 0.4f, pts[i].Y + 0.4f);
+                }
+                using (Pen shadowPen = new Pen(Color.FromArgb(145, 8, 7, 6), 1.25f))
+                using (Pen offPen = new Pen(enabled ? Color.FromArgb(128, 114, 96) : Color.FromArgb(74, 66, 57), 1.15f))
+                {
+                    shadowPen.StartCap = LineCap.Round;
+                    shadowPen.EndCap = LineCap.Round;
+                    offPen.StartCap = LineCap.Round;
+                    offPen.EndCap = LineCap.Round;
+                    g.DrawCurve(shadowPen, shadowPts, 0.45f);
+                    g.DrawCurve(offPen, pts, 0.45f);
+                }
             }
         }
     }
@@ -932,7 +1182,7 @@ namespace SpeedModLauncher
 
                 if (_hoverZone == -1 || _pressZone == -1)
                 {
-                    using (SolidBrush hb = new SolidBrush(_pressZone == -1 ? Color.FromArgb(44, 58, 88) : Color.FromArgb(30, 42, 66)))
+                    using (SolidBrush hb = new SolidBrush(_pressZone == -1 ? Color.FromArgb(56, 48, 39) : Color.FromArgb(40, 34, 28)))
                     {
                         g.SetClip(path);
                         g.FillRectangle(hb, 0, 0, btnW, Height);
@@ -941,7 +1191,7 @@ namespace SpeedModLauncher
                 }
                 else if (_hoverZone == 1 || _pressZone == 1)
                 {
-                    using (SolidBrush hb = new SolidBrush(_pressZone == 1 ? Color.FromArgb(44, 58, 88) : Color.FromArgb(30, 42, 66)))
+                    using (SolidBrush hb = new SolidBrush(_pressZone == 1 ? Color.FromArgb(56, 48, 39) : Color.FromArgb(40, 34, 28)))
                     {
                         g.SetClip(path);
                         g.FillRectangle(hb, Width - btnW, 0, btnW, Height);
@@ -1226,7 +1476,7 @@ namespace SpeedModLauncher
             string text = SelectedItem != null ? SelectedItem.ToString() : string.Empty;
             Rectangle textRect = new Rectangle(8, 0, Math.Max(10, Width - 28), Height);
             TextRenderer.DrawText(g, text, Font, textRect, Enabled ? Theme.TextPrimary : Theme.TextDim,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
             float cx = Width - 13f;
             float cy = Height * 0.5f;
@@ -1354,7 +1604,7 @@ namespace SpeedModLauncher
     internal sealed class StatusPill : Control
     {
         private Color _dotColor = Theme.TextMuted;
-        private Color _fillColor = Color.FromArgb(26, 35, 54);
+        private Color _fillColor = Color.FromArgb(29, 25, 21);
         private Color _borderColor = Theme.CardBorder;
         private bool _showDot = true;
 
@@ -1418,12 +1668,12 @@ namespace SpeedModLauncher
                 left += 13;
                 Rectangle textRect = new Rectangle(left, 0, Math.Max(10, Width - left - 8), Height);
                 TextRenderer.DrawText(g, Text ?? string.Empty, Font, textRect, ForeColor,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
             else
             {
                 TextRenderer.DrawText(g, Text ?? string.Empty, Font, ClientRectangle, ForeColor,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
         }
     }

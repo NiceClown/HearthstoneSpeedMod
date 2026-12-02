@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using SpeedModCore;
@@ -32,15 +33,27 @@ namespace SpeedModLauncher
 
     internal sealed class MainForm : Form
     {
-        private readonly Panel _headerPanel = new Panel();
+        // Sidebar & top context bar
+        private readonly Panel _sidebarPanel = new Panel();
         private readonly PictureBox _iconBox = new PictureBox();
+        private readonly Label _brandLabel = new Label();
         private readonly StatusPill _versionPill = new StatusPill();
         private readonly Label _subtitleLabel = new Label();
-        private readonly RoundButton _appUpdateButton = new RoundButton();
+        private readonly RoundButton[] _navButtons = new RoundButton[4];
         private readonly StatusPill _gameRunningPill = new StatusPill();
+        private readonly RoundButton _appUpdateButton = new RoundButton();
         private readonly RoundButton _langButton = new RoundButton();
         private readonly RoundButton _refreshButton = new RoundButton();
 
+        private readonly Panel _topBarPanel = new Panel();
+        private readonly Label _pageTitleLabel = new Label();
+        private readonly StatusPill _headerSpeedBadge = new StatusPill();
+        private readonly RoundButton _headerReconnectButton = new RoundButton();
+
+        private readonly Panel[] _pages = new Panel[4];
+        private int _activePage;
+
+        // Page 0: Overview
         private readonly DarkCard _statusCard = new DarkCard();
         private readonly DarkTextBoxHost _gamePathHost = new DarkTextBoxHost();
         private readonly RoundButton _browseButton = new RoundButton();
@@ -48,35 +61,48 @@ namespace SpeedModLauncher
         private readonly Panel _statusDot = new Panel();
         private readonly Label _statusTitle = new Label();
         private readonly Label _statusDetail = new Label();
-        private readonly Label _cascSummaryLabel = new Label();
-        private readonly RoundButton _checkCascButton = new RoundButton();
-        private readonly RoundButton _recoverCascButton = new RoundButton();
-        private readonly Label _bgSummaryLabel = new Label();
-        private readonly RoundButton _openBgBrowserButton = new RoundButton();
-        private readonly RoundButton _updateBgButton = new RoundButton();
+        private readonly Label _cascOverviewLabel = new Label();
+        private readonly Label _bgOverviewLabel = new Label();
 
         private readonly RoundButton _launchButton = new RoundButton();
         private readonly RoundButton _installButton = new RoundButton();
         private readonly RoundButton _restoreButton = new RoundButton();
         private readonly DarkToggle _closeOnLaunchToggle = new DarkToggle();
 
-        private readonly DarkCard _controlsCard = new DarkCard();
+        private readonly DarkCard _speedCard = new DarkCard();
         private readonly RoundButton _minusButton = new RoundButton();
         private readonly DarkSlider _speedSlider = new DarkSlider();
         private readonly RoundButton _plusButton = new RoundButton();
         private readonly StatusPill _speedReadout = new StatusPill();
-        private readonly RoundButton _resetQuickButton = new RoundButton();
-        private readonly RoundButton _maxQuickButton = new RoundButton();
         private readonly RoundButton _reconnectButton = new RoundButton();
+        private readonly Label _presetLabel = new Label();
+        private readonly RoundButton[] _presetButtons = new RoundButton[5];
+        private static readonly float[] PresetValues = new float[] { 1f, 2f, 3f, 5f, -1f };
+        private readonly Label _quickSpeedHint = new Label();
+        private readonly DarkProgressBar _overviewProgress = new DarkProgressBar();
 
-        private readonly DarkStepper _stepStepper = new DarkStepper();
-        private readonly Label _stepLabel = new Label();
-        private readonly DarkStepper _maxStepper = new DarkStepper();
-        private readonly Label _maxLabel = new Label();
+        // Page 1: Overlay & Hotkeys
+        private readonly DarkCard _overlayCard = new DarkCard();
         private readonly DarkToggle _showOverlayToggle = new DarkToggle();
         private readonly DarkToggle _showBgHelperToggle = new DarkToggle();
         private readonly DarkToggle _showStatusToggle = new DarkToggle();
+        private readonly DarkToggle _showOpponentMemoryToggle = new DarkToggle();
+        private readonly DarkToggle _showPingOverlayToggle = new DarkToggle();
+        private readonly DarkToggle _lockOverlayToggle = new DarkToggle();
+        private readonly Label _scaleLabel = new Label();
+        private readonly DarkSlider _scaleSlider = new DarkSlider();
+        private readonly Label _scaleValueLabel = new Label();
+        private readonly Label _opacityLabel = new Label();
+        private readonly DarkSlider _opacitySlider = new DarkSlider();
+        private readonly Label _opacityValueLabel = new Label();
+        private readonly Label _stepLabel = new Label();
+        private readonly DarkStepper _stepStepper = new DarkStepper();
+        private readonly Label _maxLabel = new Label();
+        private readonly DarkStepper _maxStepper = new DarkStepper();
+        private readonly RoundButton _resetOverlayPosButton = new RoundButton();
+        private readonly DarkToggle _minimizeToTrayToggle = new DarkToggle();
 
+        private readonly DarkCard _hotkeysCard = new DarkCard();
         private readonly Label[] _keyLabels = new Label[6];
         private readonly DarkComboBox _keyDown = new DarkComboBox();
         private readonly DarkComboBox _keyUp = new DarkComboBox();
@@ -84,17 +110,48 @@ namespace SpeedModLauncher
         private readonly DarkComboBox _keyMax = new DarkComboBox();
         private readonly DarkComboBox _keyReconnect = new DarkComboBox();
         private readonly DarkComboBox _keyBgPanel = new DarkComboBox();
-
         private readonly Label _settingsHint = new Label();
         private readonly RoundButton _defaultsButton = new RoundButton();
         private readonly RoundButton _saveSettingsButton = new RoundButton();
 
+        // Page 2: Embedded BG Reference
+        private readonly DarkCard _bgTopCard = new DarkCard();
+        private readonly Label _bgSummaryLabel = new Label();
+        private readonly RoundButton _openBgBrowserButton = new RoundButton();
+        private readonly RoundButton _updateBgButton = new RoundButton();
+        private readonly DarkProgressBar _bgProgressBar = new DarkProgressBar();
+        private readonly RoundButton[] _bgTabButtons = new RoundButton[5];
+        private readonly DarkTextBoxHost _bgSearchHost = new DarkTextBoxHost();
+        private readonly DarkCard _bgListCard = new DarkCard();
+        private readonly ListBox _bgListBox = new ListBox();
+        private readonly DarkCard _bgDetailCard = new DarkCard();
+        private readonly Label _bgDetailTitle = new Label();
+        private readonly Label _bgDetailSub = new Label();
+        private readonly DarkTextBoxHost _bgDetailBodyHost = new DarkTextBoxHost();
+        private int _bgActiveTab;
+        private readonly List<object> _bgFilteredItems = new List<object>();
+        private readonly Dictionary<int, string> _bgCardNameByDbf = new Dictionary<int, string>();
+
+        // Page 3: Diagnostics
+        private readonly DarkCard _cascCard = new DarkCard();
+        private readonly Label _cascSummaryLabel = new Label();
+        private readonly RoundButton _checkCascButton = new RoundButton();
+        private readonly RoundButton _recoverCascButton = new RoundButton();
         private readonly DarkCard _logCard = new DarkCard();
         private readonly RoundButton _playerLogButton = new RoundButton();
         private readonly RoundButton _copyLogButton = new RoundButton();
         private readonly RoundButton _clearLogButton = new RoundButton();
         private readonly DarkProgressBar _progressBar = new DarkProgressBar();
         private readonly DarkTextBoxHost _logHost = new DarkTextBoxHost();
+
+        // Tray & state
+        private NotifyIcon _trayIcon;
+        private ContextMenuStrip _trayMenu;
+        private ToolStripMenuItem _trayOpenItem;
+        private ToolStripMenuItem _trayResetSpeedItem;
+        private ToolStripMenuItem _trayMaxSpeedItem;
+        private ToolStripMenuItem _trayReconnectItem;
+        private ToolStripMenuItem _trayExitItem;
 
         private readonly ToolTip _toolTip = new ToolTip();
         private readonly System.Windows.Forms.Timer _pollTimer = new System.Windows.Forms.Timer();
@@ -105,6 +162,7 @@ namespace SpeedModLauncher
         private CascDumpReport _cascReport;
         private OnlineBuildInfo _onlineInfo;
         private BgDatabase _bgDb;
+        private BgHistoryData _bgHistory;
         private SpeedConfig _config;
         private Color _statusDotColor = Theme.TextMuted;
 
@@ -128,7 +186,7 @@ namespace SpeedModLauncher
         {
             Loc.SetLanguage(InstallerCore.LoadLauncherPref("Language", "auto"));
 
-            Text = Loc.T("SpeedMod Launcher — Hearthstone", "SpeedMod Launcher — Hearthstone");
+            Text = "SpeedMod Launcher — Hearthstone";
             Font = new Font("Segoe UI", 9f);
             BackColor = Theme.Bg;
             ForeColor = Theme.TextPrimary;
@@ -141,11 +199,13 @@ namespace SpeedModLauncher
                 Icon = icon;
             }
 
-            ClientSize = new Size(920, 856);
-            MinimumSize = new Size(920, 810);
+            ClientSize = new Size(940, 620);
+            MinimumSize = new Size(900, 580);
             StartPosition = FormStartPosition.CenterScreen;
 
             BuildUi(icon);
+            SetupTray(icon);
+            SelectPage(0);
             ApplyLocalization();
             ApplyDefaults();
             SetupTimers();
@@ -213,148 +273,234 @@ namespace SpeedModLauncher
             };
         }
 
+        // ------------------------------------------------------------------ UI construction
+
         private void BuildUi(Icon appIcon)
         {
-            int margin = 16;
-            int cardW = ClientSize.Width - margin * 2;
-
             _toolTip.AutoPopDelay = 7000;
             _toolTip.InitialDelay = 400;
             _toolTip.ReshowDelay = 200;
 
-            // ---- Header bar
-            _headerPanel.Location = new Point(0, 0);
-            _headerPanel.Size = new Size(ClientSize.Width, 68);
-            _headerPanel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            _headerPanel.BackColor = Theme.HeaderBg;
-            _headerPanel.Paint += delegate(object s, PaintEventArgs e)
+            int sideW = 204;
+            int topH = 52;
+            int contentW = ClientSize.Width - sideW;
+            int contentH = ClientSize.Height - topH;
+
+            BuildSidebar(appIcon, sideW);
+            BuildTopBar(sideW, topH, contentW);
+
+            for (int i = 0; i < 4; i++)
             {
-                using (Pen p = new Pen(Theme.CardBorder, 1f))
+                Panel page = new Panel();
+                page.Location = new Point(sideW, topH);
+                page.Size = new Size(contentW, contentH);
+                page.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+                page.BackColor = Theme.Bg;
+                page.Visible = (i == 0);
+                Controls.Add(page);
+                _pages[i] = page;
+            }
+
+            BuildOverviewPage(_pages[0]);
+            BuildOverlayKeysPage(_pages[1]);
+            BuildBgReferencePage(_pages[2]);
+            BuildDiagnosticsPage(_pages[3]);
+
+            AcceptButton = null;
+        }
+
+        private void BuildSidebar(Icon appIcon, int sideW)
+        {
+            _sidebarPanel.Location = new Point(0, 0);
+            _sidebarPanel.Size = new Size(sideW, ClientSize.Height);
+            _sidebarPanel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
+            _sidebarPanel.BackColor = Theme.SidebarBg;
+            _sidebarPanel.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen borderPen = new Pen(Theme.CardBorder, 1f))
                 {
-                    e.Graphics.DrawLine(p, 0, _headerPanel.Height - 1, _headerPanel.Width, _headerPanel.Height - 1);
+                    e.Graphics.DrawLine(borderPen, _sidebarPanel.Width - 1, 0, _sidebarPanel.Width - 1, _sidebarPanel.Height);
+                }
+                using (Pen divPen = new Pen(Color.FromArgb(62, 50, 34), 1f))
+                {
+                    e.Graphics.DrawLine(divPen, 16, 82, _sidebarPanel.Width - 18, 82);
                 }
             };
-            Controls.Add(_headerPanel);
+            Controls.Add(_sidebarPanel);
 
-            _iconBox.Location = new Point(18, 16);
-            _iconBox.Size = new Size(36, 36);
+            _iconBox.Location = new Point(14, 15);
+            _iconBox.Size = new Size(32, 32);
             _iconBox.SizeMode = PictureBoxSizeMode.Zoom;
-            _iconBox.BackColor = Theme.HeaderBg;
+            _iconBox.BackColor = Theme.SidebarBg;
             if (appIcon != null)
             {
                 _iconBox.Image = appIcon.ToBitmap();
             }
-            _headerPanel.Controls.Add(_iconBox);
+            _sidebarPanel.Controls.Add(_iconBox);
 
-            Label title = new Label();
-            title.Text = "SpeedMod";
-            title.Font = new Font("Segoe UI Semibold", 15.5f);
-            title.ForeColor = Theme.TextPrimary;
-            title.BackColor = Theme.HeaderBg;
-            title.AutoSize = true;
-            title.Location = new Point(62, 11);
-            _headerPanel.Controls.Add(title);
+            _brandLabel.Text = "SpeedMod";
+            _brandLabel.Font = new Font("Segoe UI Semibold", 12f);
+            _brandLabel.ForeColor = Theme.TextPrimary;
+            _brandLabel.BackColor = Theme.SidebarBg;
+            _brandLabel.AutoSize = true;
+            _brandLabel.Location = new Point(52, 13);
+            _sidebarPanel.Controls.Add(_brandLabel);
 
             _versionPill.Text = "v" + InstallerCore.AppVersion;
             _versionPill.ShowDot = false;
             _versionPill.FillColor = Theme.GoldBg;
             _versionPill.BorderColor = Theme.GoldBorder;
             _versionPill.ForeColor = Theme.GoldBright;
-            _versionPill.Font = new Font("Segoe UI Semibold", 8.25f);
-            Size pillTextSize = TextRenderer.MeasureText(_versionPill.Text, _versionPill.Font);
-            _versionPill.Size = new Size(Math.Max(50, pillTextSize.Width + 18), Math.Max(22, pillTextSize.Height + 6));
-            _headerPanel.Controls.Add(_versionPill);
+            _versionPill.Font = new Font("Segoe UI Semibold", 7.5f);
+            _versionPill.Size = new Size(46, 20);
+            _versionPill.Location = new Point(146, 15);
+            _sidebarPanel.Controls.Add(_versionPill);
 
-            _subtitleLabel.Text = "Ускорение анимаций Hearthstone · оверлей · проверка CASC";
-            _subtitleLabel.Font = new Font("Segoe UI", 8.75f);
+            _subtitleLabel.Text = "Хроно-мод Hearthstone";
+            _subtitleLabel.Font = new Font("Segoe UI", 8f);
             _subtitleLabel.ForeColor = Theme.TextMuted;
-            _subtitleLabel.BackColor = Theme.HeaderBg;
-            _subtitleLabel.AutoSize = false;
-            _subtitleLabel.Size = new Size(358, 18);
+            _subtitleLabel.BackColor = Theme.SidebarBg;
+            _subtitleLabel.UseMnemonic = false;
             _subtitleLabel.AutoEllipsis = true;
-            _headerPanel.Controls.Add(_subtitleLabel);
+            _subtitleLabel.Location = new Point(16, 56);
+            _subtitleLabel.Size = new Size(sideW - 32, 16);
+            _sidebarPanel.Controls.Add(_subtitleLabel);
 
-            Action layoutHeader = delegate
+            for (int i = 0; i < 4; i++)
             {
-                _versionPill.Location = new Point(
-                    title.Right + 10,
-                    title.Top + Math.Max(0, (title.Height - _versionPill.Height) / 2));
-                _subtitleLabel.Location = new Point(64, Math.Max(41, title.Bottom + 1));
-            };
-            layoutHeader();
-            title.SizeChanged += delegate { layoutHeader(); };
-            Load += delegate { layoutHeader(); };
+                int idx = i;
+                RoundButton nav = new RoundButton();
+                nav.Style = i == 0 ? ButtonStyle.NavActive : ButtonStyle.NavItem;
+                nav.Font = new Font("Segoe UI Semibold", 9.25f);
+                nav.Size = new Size(sideW - 28, 38);
+                nav.Location = new Point(14, 96 + i * 44);
+                nav.Click += delegate { SelectPage(idx); };
+                _sidebarPanel.Controls.Add(nav);
+                _navButtons[i] = nav;
+            }
 
-            // Right-side header controls (right to left: Refresh [94], Lang [86], GamePill [162], UpdateBtn [106])
-            _refreshButton.Text = "Обновить";
-            _refreshButton.IconKind = IconKind.Refresh;
-            _refreshButton.Style = ButtonStyle.Subtle;
-            _refreshButton.Font = new Font("Segoe UI Semibold", 8.5f);
-            _refreshButton.Size = new Size(94, 28);
-            _refreshButton.Location = new Point(_headerPanel.Width - 18 - 94, 20);
-            _refreshButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _refreshButton.Click += delegate { RefreshAllWithCasc(); };
-            _headerPanel.Controls.Add(_refreshButton);
+            // Sidebar footer controls anchored bottom
+            int sh = _sidebarPanel.Height;
+            _gameRunningPill.Size = new Size(sideW - 28, 28);
+            _gameRunningPill.Location = new Point(14, sh - 128);
+            _gameRunningPill.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            _gameRunningPill.Text = "Игра не запущена";
+            _sidebarPanel.Controls.Add(_gameRunningPill);
+
+            _appUpdateButton.Text = "Update";
+            _appUpdateButton.Style = ButtonStyle.GoldAccent;
+            _appUpdateButton.Font = new Font("Segoe UI Semibold", 8.5f);
+            _appUpdateButton.Size = new Size(sideW - 28, 28);
+            _appUpdateButton.Location = new Point(14, sh - 92);
+            _appUpdateButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            _appUpdateButton.Visible = false;
+            _appUpdateButton.Click += delegate { DoSelfUpdateFromGitHub(); };
+            _sidebarPanel.Controls.Add(_appUpdateButton);
 
             _langButton.Text = FormatLanguageButtonText();
             _langButton.Style = ButtonStyle.Subtle;
             _langButton.Font = new Font("Segoe UI Semibold", 8.25f);
-            _langButton.Size = new Size(86, 28);
-            _langButton.Location = new Point(_refreshButton.Left - 8 - 86, 20);
-            _langButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _langButton.Size = new Size(84, 28);
+            _langButton.Location = new Point(14, sh - 48);
+            _langButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
             _langButton.Click += delegate { CycleLanguage(); };
-            _headerPanel.Controls.Add(_langButton);
+            _sidebarPanel.Controls.Add(_langButton);
 
-            _gameRunningPill.Size = new Size(162, 28);
-            _gameRunningPill.Location = new Point(_langButton.Left - 8 - 162, 20);
-            _gameRunningPill.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _gameRunningPill.Text = "Игра не запущена";
-            _headerPanel.Controls.Add(_gameRunningPill);
+            _refreshButton.Text = "Обновить";
+            _refreshButton.IconKind = IconKind.Refresh;
+            _refreshButton.Style = ButtonStyle.Subtle;
+            _refreshButton.Font = new Font("Segoe UI Semibold", 8.25f);
+            _refreshButton.Size = new Size(84, 28);
+            _refreshButton.Location = new Point(106, sh - 48);
+            _refreshButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            _refreshButton.Click += delegate { RefreshAllWithCasc(); };
+            _sidebarPanel.Controls.Add(_refreshButton);
+        }
 
-            _appUpdateButton.Text = "Update";
-            _appUpdateButton.Style = ButtonStyle.GoldAccent;
-            _appUpdateButton.Font = new Font("Segoe UI Semibold", 8.25f);
-            _appUpdateButton.Size = new Size(106, 28);
-            _appUpdateButton.Location = new Point(_gameRunningPill.Left - 8 - 106, 20);
-            _appUpdateButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _appUpdateButton.Visible = false;
-            _appUpdateButton.Click += delegate { DoSelfUpdateFromGitHub(); };
-            _headerPanel.Controls.Add(_appUpdateButton);
+        private void BuildTopBar(int sideW, int topH, int contentW)
+        {
+            _topBarPanel.Location = new Point(sideW, 0);
+            _topBarPanel.Size = new Size(contentW, topH);
+            _topBarPanel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _topBarPanel.BackColor = Theme.HeaderBg;
+            _topBarPanel.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen p = new Pen(Theme.CardBorder, 1f))
+                {
+                    e.Graphics.DrawLine(p, 0, _topBarPanel.Height - 1, _topBarPanel.Width, _topBarPanel.Height - 1);
+                }
+            };
+            Controls.Add(_topBarPanel);
 
-            // ---- Card 1: Game folder, CASC & BG DB status
-            _statusCard.Title = "Папка игры, CASC-дамп и база Battlegrounds";
-            _statusCard.Location = new Point(margin, 78);
-            _statusCard.Size = new Size(cardW, 184);
+            _pageTitleLabel.Location = new Point(20, 14);
+            _pageTitleLabel.Size = new Size(contentW - 240, 24);
+            _pageTitleLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _pageTitleLabel.Font = new Font("Segoe UI Semibold", 12.25f);
+            _pageTitleLabel.ForeColor = Theme.TextPrimary;
+            _pageTitleLabel.BackColor = Theme.HeaderBg;
+            _pageTitleLabel.UseMnemonic = false;
+            _pageTitleLabel.AutoEllipsis = true;
+            _topBarPanel.Controls.Add(_pageTitleLabel);
+
+            _headerSpeedBadge.Text = "x3";
+            _headerSpeedBadge.ShowDot = false;
+            _headerSpeedBadge.FillColor = Theme.GoldBg;
+            _headerSpeedBadge.BorderColor = Theme.GoldBorder;
+            _headerSpeedBadge.ForeColor = Theme.GoldBright;
+            _headerSpeedBadge.Font = new Font("Segoe UI Semibold", 9.5f);
+            _headerSpeedBadge.Size = new Size(64, 28);
+            _headerSpeedBadge.Location = new Point(contentW - 18 - 130 - 8 - 64, 12);
+            _headerSpeedBadge.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _headerSpeedBadge.Cursor = Cursors.Hand;
+            _headerSpeedBadge.Click += delegate { ToggleSpeedFromLauncher(); };
+            _topBarPanel.Controls.Add(_headerSpeedBadge);
+
+            _headerReconnectButton.Text = "Реконнект";
+            _headerReconnectButton.IconKind = IconKind.Reconnect;
+            _headerReconnectButton.Style = ButtonStyle.PrimaryBlue;
+            _headerReconnectButton.Font = new Font("Segoe UI Semibold", 8.75f);
+            _headerReconnectButton.Size = new Size(130, 28);
+            _headerReconnectButton.Location = new Point(contentW - 18 - 130, 12);
+            _headerReconnectButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _headerReconnectButton.Click += delegate { DoLauncherReconnect(); };
+            _topBarPanel.Controls.Add(_headerReconnectButton);
+        }
+
+        private void BuildOverviewPage(Panel page)
+        {
+            int margin = 18;
+            int cardW = page.Width - margin * 2;
+
+            // Card 1: Game folder & status
+            _statusCard.Location = new Point(margin, 16);
+            _statusCard.Size = new Size(cardW, 206);
             _statusCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            Controls.Add(_statusCard);
+            page.Controls.Add(_statusCard);
 
-            _gamePathHost.Location = new Point(16, 42);
-            _gamePathHost.Size = new Size(cardW - 16 - 100 - 8 - 106 - 24, 28);
+            _gamePathHost.Location = new Point(16, 46);
+            _gamePathHost.Size = new Size(cardW - 16 - 98 - 8 - 104 - 24, 28);
             _gamePathHost.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _gamePathHost.InnerBox.ReadOnly = true;
             _gamePathHost.InnerBox.TabStop = false;
             _gamePathHost.InnerBox.Font = new Font("Segoe UI", 9f);
             _statusCard.Controls.Add(_gamePathHost);
 
-            _browseButton.Text = "Обзор…";
             _browseButton.Style = ButtonStyle.Secondary;
-            _browseButton.Size = new Size(106, 28);
-            _browseButton.Location = new Point(cardW - 16 - 100 - 8 - 106, 42);
+            _browseButton.Size = new Size(104, 28);
+            _browseButton.Location = new Point(cardW - 16 - 98 - 8 - 104, 46);
             _browseButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _browseButton.Click += delegate { BrowseGame(); };
             _statusCard.Controls.Add(_browseButton);
 
-            _openFolderButton.Text = "Папка";
             _openFolderButton.IconKind = IconKind.Folder;
             _openFolderButton.Style = ButtonStyle.Subtle;
-            _openFolderButton.Size = new Size(100, 28);
-            _openFolderButton.Location = new Point(cardW - 16 - 100, 42);
+            _openFolderButton.Size = new Size(98, 28);
+            _openFolderButton.Location = new Point(cardW - 16 - 98, 46);
             _openFolderButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _openFolderButton.Click += delegate { OpenManagedFolder(); };
             _statusCard.Controls.Add(_openFolderButton);
-            _toolTip.SetToolTip(_openFolderButton, "Открыть папку с файлами мода и SpeedMod.json");
 
-            _statusDot.Location = new Point(16, 86);
+            _statusDot.Location = new Point(16, 94);
             _statusDot.Size = new Size(10, 10);
             _statusDot.BackColor = Theme.CardBg;
             _statusDot.Paint += delegate(object s, PaintEventArgs e)
@@ -367,7 +513,7 @@ namespace SpeedModLauncher
             };
             _statusCard.Controls.Add(_statusDot);
 
-            _statusTitle.Location = new Point(34, 79);
+            _statusTitle.Location = new Point(34, 87);
             _statusTitle.AutoSize = true;
             _statusTitle.UseMnemonic = false;
             _statusTitle.Font = new Font("Segoe UI Semibold", 10.5f);
@@ -375,7 +521,7 @@ namespace SpeedModLauncher
             _statusTitle.ForeColor = Theme.TextPrimary;
             _statusCard.Controls.Add(_statusTitle);
 
-            _statusDetail.Location = new Point(34, 101);
+            _statusDetail.Location = new Point(34, 110);
             _statusDetail.Size = new Size(cardW - 50, 18);
             _statusDetail.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _statusDetail.UseMnemonic = false;
@@ -385,98 +531,52 @@ namespace SpeedModLauncher
             _statusDetail.AutoEllipsis = true;
             _statusCard.Controls.Add(_statusDetail);
 
-            _cascSummaryLabel.Location = new Point(16, 125);
-            _cascSummaryLabel.Size = new Size(cardW - 16 - 164 - 8 - 130 - 26, 20);
-            _cascSummaryLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            _cascSummaryLabel.UseMnemonic = false;
-            _cascSummaryLabel.Font = new Font("Segoe UI", 8.25f);
-            _cascSummaryLabel.BackColor = Theme.CardBg;
-            _cascSummaryLabel.ForeColor = Theme.TextMuted;
-            _cascSummaryLabel.AutoEllipsis = true;
-            _cascSummaryLabel.Text = "CASC: ожидание проверки...";
-            _statusCard.Controls.Add(_cascSummaryLabel);
+            _cascOverviewLabel.Location = new Point(16, 142);
+            _cascOverviewLabel.Size = new Size(cardW - 32, 18);
+            _cascOverviewLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _cascOverviewLabel.UseMnemonic = false;
+            _cascOverviewLabel.Font = new Font("Segoe UI", 8.5f);
+            _cascOverviewLabel.BackColor = Theme.CardBg;
+            _cascOverviewLabel.ForeColor = Theme.TextMuted;
+            _cascOverviewLabel.AutoEllipsis = true;
+            _statusCard.Controls.Add(_cascOverviewLabel);
 
-            _checkCascButton.Text = "Проверить CASC";
-            _checkCascButton.Style = ButtonStyle.Subtle;
-            _checkCascButton.Font = new Font("Segoe UI Semibold", 8.25f);
-            _checkCascButton.Size = new Size(130, 25);
-            _checkCascButton.Location = new Point(cardW - 16 - 164 - 8 - 130, 121);
-            _checkCascButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _checkCascButton.Click += delegate { RunCascCheckManually(); };
-            _statusCard.Controls.Add(_checkCascButton);
-            _toolTip.SetToolTip(_checkCascButton, "Сверить Assembly-CSharp.dll с локальным хранилищем CASC, проверить 5 хуков мода и актуальный билд Blizzard");
+            _bgOverviewLabel.Location = new Point(16, 168);
+            _bgOverviewLabel.Size = new Size(cardW - 32, 18);
+            _bgOverviewLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _bgOverviewLabel.UseMnemonic = false;
+            _bgOverviewLabel.Font = new Font("Segoe UI", 8.5f);
+            _bgOverviewLabel.BackColor = Theme.CardBg;
+            _bgOverviewLabel.ForeColor = Theme.TextMuted;
+            _bgOverviewLabel.AutoEllipsis = true;
+            _statusCard.Controls.Add(_bgOverviewLabel);
 
-            _recoverCascButton.Text = "Восстановить из CASC";
-            _recoverCascButton.Style = ButtonStyle.Subtle;
-            _recoverCascButton.Font = new Font("Segoe UI Semibold", 8.25f);
-            _recoverCascButton.Size = new Size(164, 25);
-            _recoverCascButton.Location = new Point(cardW - 16 - 164, 121);
-            _recoverCascButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _recoverCascButton.Click += delegate { DoRecoverFromCasc(); };
-            _statusCard.Controls.Add(_recoverCascButton);
-            _toolTip.SetToolTip(_recoverCascButton, "Скачать/извлечь чистый ванильный Assembly-CSharp.dll из CASC с проверкой MD5 (полезно вместо Scan and Repair)");
-
-            _bgSummaryLabel.Location = new Point(16, 154);
-            _bgSummaryLabel.Size = new Size(cardW - 16 - 146 - 8 - 134 - 26, 20);
-            _bgSummaryLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            _bgSummaryLabel.Font = new Font("Segoe UI", 8.25f);
-            _bgSummaryLabel.BackColor = Theme.CardBg;
-            _bgSummaryLabel.ForeColor = Theme.TextMuted;
-            _bgSummaryLabel.AutoEllipsis = true;
-            _bgSummaryLabel.Text = "База БГ: проверка...";
-            _statusCard.Controls.Add(_bgSummaryLabel);
-
-            _openBgBrowserButton.Text = "Справочник БГ";
-            _openBgBrowserButton.Style = ButtonStyle.Subtle;
-            _openBgBrowserButton.Font = new Font("Segoe UI Semibold", 8.25f);
-            _openBgBrowserButton.Size = new Size(134, 25);
-            _openBgBrowserButton.Location = new Point(cardW - 16 - 146 - 8 - 134, 150);
-            _openBgBrowserButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _openBgBrowserButton.Click += delegate { OpenBgBrowser(); };
-            _statusCard.Controls.Add(_openBgBrowserButton);
-            _toolTip.SetToolTip(_openBgBrowserButton, "Открыть справочник компов, Хрономальной таверны, механик S15, уникальных карт и истории БГ");
-
-            _updateBgButton.Text = "Обновить базу БГ";
-            _updateBgButton.Style = ButtonStyle.Subtle;
-            _updateBgButton.Font = new Font("Segoe UI Semibold", 8.25f);
-            _updateBgButton.Size = new Size(146, 25);
-            _updateBgButton.Location = new Point(cardW - 16 - 146, 150);
-            _updateBgButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _updateBgButton.Click += delegate { DoUpdateBgDatabase(false); };
-            _statusCard.Controls.Add(_updateBgButton);
-            _toolTip.SetToolTip(_updateBgButton, "Скачать свежие данные БГ с HearthstoneJSON, Firestone и HSReplay");
-
-            // ---- Primary actions row
-            int actionsY = 274;
-            _launchButton.Text = "Запустить игру";
-            _launchButton.Style = ButtonStyle.PrimaryBlue;
+            // Primary actions row
+            int actY = 236;
+            _launchButton.Style = ButtonStyle.GoldAccent;
             _launchButton.Font = new Font("Segoe UI Semibold", 10f);
-            _launchButton.Location = new Point(margin, actionsY);
-            _launchButton.Size = new Size(188, 42);
+            _launchButton.Location = new Point(margin, actY);
+            _launchButton.Size = new Size(172, 42);
             _launchButton.Click += delegate { DoLaunch(); };
-            Controls.Add(_launchButton);
-            _toolTip.SetToolTip(_launchButton, "Автоматически установит/обновит мод при необходимости, сохранит настройки и запустит Hearthstone");
+            page.Controls.Add(_launchButton);
 
-            _installButton.Text = "Установить";
-            _installButton.Style = ButtonStyle.GoldAccent;
+            _installButton.Style = ButtonStyle.PrimaryBlue;
             _installButton.Font = new Font("Segoe UI Semibold", 9.5f);
-            _installButton.Location = new Point(margin + 200, actionsY);
-            _installButton.Size = new Size(168, 42);
+            _installButton.Location = new Point(margin + 180, actY);
+            _installButton.Size = new Size(148, 42);
             _installButton.Click += delegate { DoInstall(); };
-            Controls.Add(_installButton);
+            page.Controls.Add(_installButton);
 
-            _restoreButton.Text = "Вернуть оригинал";
             _restoreButton.Style = ButtonStyle.Danger;
             _restoreButton.Font = new Font("Segoe UI Semibold", 9.25f);
-            _restoreButton.Location = new Point(margin + 380, actionsY);
-            _restoreButton.Size = new Size(172, 42);
+            _restoreButton.Location = new Point(margin + 336, actY);
+            _restoreButton.Size = new Size(154, 42);
             _restoreButton.Click += delegate { DoRestore(); };
-            Controls.Add(_restoreButton);
+            page.Controls.Add(_restoreButton);
 
-            _closeOnLaunchToggle.Text = "Закрывать после запуска";
             _closeOnLaunchToggle.BackColor = Theme.Bg;
-            _closeOnLaunchToggle.Size = new Size(208, 24);
-            _closeOnLaunchToggle.Location = new Point(ClientSize.Width - margin - 208, actionsY + 9);
+            _closeOnLaunchToggle.Size = new Size(204, 24);
+            _closeOnLaunchToggle.Location = new Point(page.Width - margin - 204, actY + 9);
             _closeOnLaunchToggle.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             bool closePref = !string.Equals(InstallerCore.LoadLauncherPref("CloseOnLaunch", "true"), "false", StringComparison.OrdinalIgnoreCase);
             _closeOnLaunchToggle.SetCheckedSilent(closePref);
@@ -484,44 +584,39 @@ namespace SpeedModLauncher
             {
                 InstallerCore.SaveLauncherPref("CloseOnLaunch", _closeOnLaunchToggle.Checked ? "true" : "false");
             };
-            Controls.Add(_closeOnLaunchToggle);
-            _toolTip.SetToolTip(_closeOnLaunchToggle, "Выключите, если держите лаунчер на втором мониторе для управления мышью");
+            page.Controls.Add(_closeOnLaunchToggle);
 
-            // ---- Card 2: Speed, mouse controls, overlay & hotkeys
-            _controlsCard.Title = "Управление скоростью, оверлей и горячие клавиши";
-            _controlsCard.GoldHeaderAccent = true;
-            _controlsCard.Location = new Point(margin, 328);
-            _controlsCard.Size = new Size(cardW, 270);
-            _controlsCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            Controls.Add(_controlsCard);
+            // Card 2: Speed control + quick preset chips
+            _speedCard.GoldHeaderAccent = true;
+            _speedCard.Location = new Point(margin, 292);
+            _speedCard.Size = new Size(cardW, 198);
+            _speedCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            page.Controls.Add(_speedCard);
 
-            // Row 1: Mouse controls (-, slider, +, xN badge, x1, MAX, Reconnect)
             _minusButton.IconKind = IconKind.Minus;
             _minusButton.Style = ButtonStyle.IconCompact;
-            _minusButton.Location = new Point(16, 46);
+            _minusButton.Location = new Point(16, 48);
             _minusButton.Size = new Size(36, 34);
             _minusButton.Click += delegate { AdjustSpeedBy(-(float)_stepStepper.Value); };
-            _controlsCard.Controls.Add(_minusButton);
-            _toolTip.SetToolTip(_minusButton, "Уменьшить скорость на шаг");
+            _speedCard.Controls.Add(_minusButton);
 
             _speedSlider.MinValue = 1f;
             _speedSlider.MaxValue = 10f;
             _speedSlider.StepSize = 0.25f;
-            _speedSlider.Location = new Point(60, 46);
-            _speedSlider.Size = new Size(cardW - 60 - 442, 36);
+            _speedSlider.Location = new Point(60, 48);
+            _speedSlider.Size = new Size(cardW - 60 - 270, 36);
             _speedSlider.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _speedSlider.ValueChanged += delegate { SliderChanged(); };
             _speedSlider.DragCompleted += delegate { ApplyQuickControlChange(); };
-            _controlsCard.Controls.Add(_speedSlider);
+            _speedCard.Controls.Add(_speedSlider);
 
             _plusButton.IconKind = IconKind.Plus;
             _plusButton.Style = ButtonStyle.IconCompact;
-            _plusButton.Location = new Point(cardW - 434, 46);
+            _plusButton.Location = new Point(cardW - 262, 48);
             _plusButton.Size = new Size(36, 34);
             _plusButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _plusButton.Click += delegate { AdjustSpeedBy((float)_stepStepper.Value); };
-            _controlsCard.Controls.Add(_plusButton);
-            _toolTip.SetToolTip(_plusButton, "Увеличить скорость на шаг");
+            _speedCard.Controls.Add(_plusButton);
 
             _speedReadout.Text = "x3";
             _speedReadout.ShowDot = false;
@@ -530,71 +625,195 @@ namespace SpeedModLauncher
             _speedReadout.Font = new Font("Segoe UI Semibold", 11.5f);
             _speedReadout.ForeColor = Theme.GoldBright;
             _speedReadout.Cursor = Cursors.Hand;
-            _speedReadout.Location = new Point(cardW - 390, 46);
-            _speedReadout.Size = new Size(72, 34);
+            _speedReadout.Location = new Point(cardW - 218, 48);
+            _speedReadout.Size = new Size(74, 34);
             _speedReadout.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _speedReadout.Click += delegate { ToggleSpeedFromLauncher(); };
-            _controlsCard.Controls.Add(_speedReadout);
-            _toolTip.SetToolTip(_speedReadout, "Нажмите для переключения x1 ↔ предыдущая скорость");
+            _speedCard.Controls.Add(_speedReadout);
 
-            _resetQuickButton.Text = "x1";
-            _resetQuickButton.Style = ButtonStyle.Subtle;
-            _resetQuickButton.Location = new Point(cardW - 310, 46);
-            _resetQuickButton.Size = new Size(44, 34);
-            _resetQuickButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _resetQuickButton.Click += delegate { SetSpeedDirect(1f); };
-            _controlsCard.Controls.Add(_resetQuickButton);
-            _toolTip.SetToolTip(_resetQuickButton, "Быстрый сброс на x1");
-
-            _maxQuickButton.Text = "MAX";
-            _maxQuickButton.Style = ButtonStyle.Subtle;
-            _maxQuickButton.Font = new Font("Segoe UI Semibold", 8.25f);
-            _maxQuickButton.Location = new Point(cardW - 258, 46);
-            _maxQuickButton.Size = new Size(52, 34);
-            _maxQuickButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _maxQuickButton.Click += delegate { SetSpeedDirect((float)_maxStepper.Value); };
-            _controlsCard.Controls.Add(_maxQuickButton);
-            _toolTip.SetToolTip(_maxQuickButton, "Быстро установить максимум скорости");
-
-            _reconnectButton.Text = "Реконнект";
             _reconnectButton.IconKind = IconKind.Reconnect;
             _reconnectButton.Style = ButtonStyle.PrimaryBlue;
-            _reconnectButton.Location = new Point(cardW - 196, 46);
-            _reconnectButton.Size = new Size(180, 34);
+            _reconnectButton.Location = new Point(cardW - 136, 48);
+            _reconnectButton.Size = new Size(120, 34);
             _reconnectButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _reconnectButton.Click += delegate { DoLauncherReconnect(); };
-            _controlsCard.Controls.Add(_reconnectButton);
-            _toolTip.SetToolTip(_reconnectButton, "Быстрое переподключение к текущему матчу в запущенном Hearthstone");
+            _speedCard.Controls.Add(_reconnectButton);
 
-            // Row 2: Step, Max, Overlay & Status toggles
-            _stepLabel.Text = "Шаг";
+            _presetLabel.Location = new Point(16, 108);
+            _presetLabel.Size = new Size(76, 20);
+            _presetLabel.Font = new Font("Segoe UI", 8.75f);
+            _presetLabel.ForeColor = Theme.TextMuted;
+            _presetLabel.BackColor = Theme.CardBg;
+            _presetLabel.UseMnemonic = false;
+            _speedCard.Controls.Add(_presetLabel);
+
+            string[] pLabels = new string[] { "x1", "x2", "x3", "x5", "MAX" };
+            for (int i = 0; i < 5; i++)
+            {
+                int idx = i;
+                RoundButton pb = new RoundButton();
+                pb.Text = pLabels[i];
+                pb.Style = ButtonStyle.Subtle;
+                pb.Font = new Font("Segoe UI Semibold", 8.75f);
+                pb.Size = new Size(68, 30);
+                pb.Location = new Point(98 + i * 76, 102);
+                pb.Click += delegate
+                {
+                    float target = PresetValues[idx] < 0f ? (float)_maxStepper.Value : Math.Min((float)_maxStepper.Value, PresetValues[idx]);
+                    SetSpeedDirect(target);
+                };
+                _speedCard.Controls.Add(pb);
+                _presetButtons[i] = pb;
+            }
+
+            _quickSpeedHint.Location = new Point(16, 152);
+            _quickSpeedHint.Size = new Size(cardW - 32, 22);
+            _quickSpeedHint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _quickSpeedHint.Font = new Font("Segoe UI", 8.5f);
+            _quickSpeedHint.ForeColor = Theme.TextMuted;
+            _quickSpeedHint.BackColor = Theme.CardBg;
+            _quickSpeedHint.UseMnemonic = false;
+            _quickSpeedHint.AutoEllipsis = true;
+            _speedCard.Controls.Add(_quickSpeedHint);
+
+            _overviewProgress.Location = new Point(margin, 506);
+            _overviewProgress.Size = new Size(cardW, 6);
+            _overviewProgress.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            page.Controls.Add(_overviewProgress);
+        }
+
+        private void BuildOverlayKeysPage(Panel page)
+        {
+            int margin = 18;
+            int cardW = page.Width - margin * 2;
+
+            // Card 1: Overlay toggles, scale, opacity, steppers, tray & reset pos
+            _overlayCard.GoldHeaderAccent = true;
+            _overlayCard.Location = new Point(margin, 16);
+            _overlayCard.Size = new Size(cardW, 270);
+            _overlayCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            page.Controls.Add(_overlayCard);
+
+            int col1X = 16;
+            int col2X = 354;
+            int colW = 322;
+
+            _showOverlayToggle.Location = new Point(col1X, 46);
+            _showOverlayToggle.Size = new Size(colW, 24);
+            _showOverlayToggle.CheckedChanged += delegate { ApplyQuickControlChange(); };
+            _overlayCard.Controls.Add(_showOverlayToggle);
+
+            _showOpponentMemoryToggle.Location = new Point(col2X, 46);
+            _showOpponentMemoryToggle.Size = new Size(colW, 24);
+            _showOpponentMemoryToggle.CheckedChanged += delegate { ApplyQuickControlChange(); };
+            _overlayCard.Controls.Add(_showOpponentMemoryToggle);
+
+            _showBgHelperToggle.Location = new Point(col1X, 78);
+            _showBgHelperToggle.Size = new Size(colW, 24);
+            _showBgHelperToggle.CheckedChanged += delegate { ApplyQuickControlChange(); };
+            _overlayCard.Controls.Add(_showBgHelperToggle);
+
+            _showPingOverlayToggle.Location = new Point(col2X, 78);
+            _showPingOverlayToggle.Size = new Size(colW, 24);
+            _showPingOverlayToggle.CheckedChanged += delegate { ApplyQuickControlChange(); };
+            _overlayCard.Controls.Add(_showPingOverlayToggle);
+
+            _showStatusToggle.Location = new Point(col1X, 110);
+            _showStatusToggle.Size = new Size(colW, 24);
+            _showStatusToggle.CheckedChanged += delegate { ApplyQuickControlChange(); };
+            _overlayCard.Controls.Add(_showStatusToggle);
+
+            _lockOverlayToggle.Location = new Point(col2X, 110);
+            _lockOverlayToggle.Size = new Size(colW, 24);
+            _lockOverlayToggle.CheckedChanged += delegate { ApplyQuickControlChange(); };
+            _overlayCard.Controls.Add(_lockOverlayToggle);
+
+            // Row 4: Overlay Scale & Opacity sliders
+            _scaleLabel.Location = new Point(16, 152);
+            _scaleLabel.Size = new Size(124, 20);
+            _scaleLabel.ForeColor = Theme.TextMuted;
+            _scaleLabel.BackColor = Theme.CardBg;
+            _scaleLabel.UseMnemonic = false;
+            _overlayCard.Controls.Add(_scaleLabel);
+
+            _scaleSlider.MinValue = 0.75f;
+            _scaleSlider.MaxValue = 1.40f;
+            _scaleSlider.StepSize = 0.05f;
+            _scaleSlider.Location = new Point(142, 146);
+            _scaleSlider.Size = new Size(140, 32);
+            _scaleSlider.ValueChanged += delegate
+            {
+                _scaleValueLabel.Text = Math.Round(_scaleSlider.Value * 100f).ToString("0", CultureInfo.InvariantCulture) + "%";
+                if (!_loadingUi) MarkDirty();
+            };
+            _scaleSlider.DragCompleted += delegate { ApplyQuickControlChange(); };
+            _overlayCard.Controls.Add(_scaleSlider);
+
+            _scaleValueLabel.Location = new Point(286, 152);
+            _scaleValueLabel.Size = new Size(48, 20);
+            _scaleValueLabel.ForeColor = Theme.GoldBright;
+            _scaleValueLabel.BackColor = Theme.CardBg;
+            _scaleValueLabel.Font = new Font("Segoe UI Semibold", 8.75f);
+            _scaleValueLabel.Text = "100%";
+            _overlayCard.Controls.Add(_scaleValueLabel);
+
+            _opacityLabel.Location = new Point(354, 152);
+            _opacityLabel.Size = new Size(120, 20);
+            _opacityLabel.ForeColor = Theme.TextMuted;
+            _opacityLabel.BackColor = Theme.CardBg;
+            _opacityLabel.UseMnemonic = false;
+            _overlayCard.Controls.Add(_opacityLabel);
+
+            _opacitySlider.MinValue = 0.35f;
+            _opacitySlider.MaxValue = 1.00f;
+            _opacitySlider.StepSize = 0.05f;
+            _opacitySlider.Location = new Point(478, 146);
+            _opacitySlider.Size = new Size(146, 32);
+            _opacitySlider.ValueChanged += delegate
+            {
+                _opacityValueLabel.Text = Math.Round(_opacitySlider.Value * 100f).ToString("0", CultureInfo.InvariantCulture) + "%";
+                if (!_loadingUi) MarkDirty();
+            };
+            _opacitySlider.DragCompleted += delegate { ApplyQuickControlChange(); };
+            _overlayCard.Controls.Add(_opacitySlider);
+
+            _opacityValueLabel.Location = new Point(630, 152);
+            _opacityValueLabel.Size = new Size(48, 20);
+            _opacityValueLabel.ForeColor = Theme.GoldBright;
+            _opacityValueLabel.BackColor = Theme.CardBg;
+            _opacityValueLabel.Font = new Font("Segoe UI Semibold", 8.75f);
+            _opacityValueLabel.Text = "95%";
+            _overlayCard.Controls.Add(_opacityValueLabel);
+
+            // Row 5: Steppers, Reset Pos, Minimize to Tray
+            _stepLabel.Location = new Point(16, 214);
+            _stepLabel.Size = new Size(44, 18);
             _stepLabel.ForeColor = Theme.TextMuted;
             _stepLabel.BackColor = Theme.CardBg;
-            _stepLabel.AutoSize = true;
-            _stepLabel.Location = new Point(16, 100);
-            _controlsCard.Controls.Add(_stepLabel);
+            _stepLabel.UseMnemonic = false;
+            _overlayCard.Controls.Add(_stepLabel);
 
             _stepStepper.MinValue = 0.25m;
             _stepStepper.MaxValue = 2.0m;
             _stepStepper.Increment = 0.25m;
             _stepStepper.DecimalPlaces = 2;
-            _stepStepper.Location = new Point(48, 94);
-            _stepStepper.Size = new Size(88, 28);
+            _stepStepper.Location = new Point(62, 208);
+            _stepStepper.Size = new Size(86, 28);
             _stepStepper.ValueChanged += delegate { MarkDirty(); };
-            _controlsCard.Controls.Add(_stepStepper);
+            _overlayCard.Controls.Add(_stepStepper);
 
-            _maxLabel.Text = "Макс. (F4)";
+            _maxLabel.Location = new Point(160, 214);
+            _maxLabel.Size = new Size(68, 18);
             _maxLabel.ForeColor = Theme.TextMuted;
             _maxLabel.BackColor = Theme.CardBg;
-            _maxLabel.AutoSize = true;
-            _maxLabel.Location = new Point(148, 100);
-            _controlsCard.Controls.Add(_maxLabel);
+            _maxLabel.UseMnemonic = false;
+            _overlayCard.Controls.Add(_maxLabel);
 
             _maxStepper.MinValue = 2m;
             _maxStepper.MaxValue = 10m;
             _maxStepper.Increment = 1m;
             _maxStepper.DecimalPlaces = 0;
-            _maxStepper.Location = new Point(220, 94);
+            _maxStepper.Location = new Point(230, 208);
             _maxStepper.Size = new Size(84, 28);
             _maxStepper.ValueChanged += delegate
             {
@@ -602,93 +821,251 @@ namespace SpeedModLauncher
                 UpdateSpeedReadoutStyle();
                 MarkDirty();
             };
-            _controlsCard.Controls.Add(_maxStepper);
+            _overlayCard.Controls.Add(_maxStepper);
 
-            _showOverlayToggle.Text = "Кнопки (−/+/BG)";
-            _showOverlayToggle.Location = new Point(322, 96);
-            _showOverlayToggle.Size = new Size(176, 24);
-            _showOverlayToggle.CheckedChanged += delegate { ApplyQuickControlChange(); };
-            _controlsCard.Controls.Add(_showOverlayToggle);
-            _toolTip.SetToolTip(_showOverlayToggle, "Включить/отключить перетаскиваемую мини-панель с кнопками прямо поверх окна Hearthstone");
+            _resetOverlayPosButton.Style = ButtonStyle.Subtle;
+            _resetOverlayPosButton.Font = new Font("Segoe UI Semibold", 8.5f);
+            _resetOverlayPosButton.Size = new Size(166, 28);
+            _resetOverlayPosButton.Location = new Point(328, 208);
+            _resetOverlayPosButton.Click += delegate { DoResetOverlayPositions(); };
+            _overlayCard.Controls.Add(_resetOverlayPosButton);
 
-            _showBgHelperToggle.Text = "Помощник БГ";
-            _showBgHelperToggle.Location = new Point(508, 96);
-            _showBgHelperToggle.Size = new Size(164, 24);
-            _showBgHelperToggle.CheckedChanged += delegate { ApplyQuickControlChange(); };
-            _controlsCard.Controls.Add(_showBgHelperToggle);
-            _toolTip.SetToolTip(_showBgHelperToggle, "Включить оверлей Battlegrounds (выбор героя, компы, Хрономальная таверна, столы соперников, кнопка BG / F6)");
+            _minimizeToTrayToggle.Size = new Size(188, 24);
+            _minimizeToTrayToggle.Location = new Point(504, 210);
+            bool trayPref = string.Equals(InstallerCore.LoadLauncherPref("MinimizeToTray", "false"), "true", StringComparison.OrdinalIgnoreCase);
+            _minimizeToTrayToggle.SetCheckedSilent(trayPref);
+            _minimizeToTrayToggle.CheckedChanged += delegate
+            {
+                InstallerCore.SaveLauncherPref("MinimizeToTray", _minimizeToTrayToggle.Checked ? "true" : "false");
+                if (_trayIcon != null) _trayIcon.Visible = _minimizeToTrayToggle.Checked;
+            };
+            _overlayCard.Controls.Add(_minimizeToTrayToggle);
 
-            _showStatusToggle.Text = "Статус в игре";
-            _showStatusToggle.Location = new Point(682, 96);
-            _showStatusToggle.Size = new Size(190, 24);
-            _showStatusToggle.CheckedChanged += delegate { ApplyQuickControlChange(); };
-            _controlsCard.Controls.Add(_showStatusToggle);
-            _toolTip.SetToolTip(_showStatusToggle, "Показывать всплывающие уведомления о скорости и переподключении в игре");
+            // Card 2: Hotkeys (2 rows x 3 cols)
+            _hotkeysCard.Location = new Point(margin, 298);
+            _hotkeysCard.Size = new Size(cardW, 198);
+            _hotkeysCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            page.Controls.Add(_hotkeysCard);
 
-            // Row 3: 6 evenly spaced hotkey dropdowns
-            AddKeyColumn(_controlsCard, 0, "Медленнее", _keyDown, 16, 138, 134);
-            AddKeyColumn(_controlsCard, 1, "Быстрее", _keyUp, 160, 138, 134);
-            AddKeyColumn(_controlsCard, 2, "Сброс / Возврат", _keyReset, 304, 138, 134);
-            AddKeyColumn(_controlsCard, 3, "Максимум", _keyMax, 448, 138, 134);
-            AddKeyColumn(_controlsCard, 4, "Реконнект", _keyReconnect, 592, 138, 134);
-            AddKeyColumn(_controlsCard, 5, "Панель БГ", _keyBgPanel, 736, 138, 136);
+            int keyW = 208;
+            AddKeyColumn(_hotkeysCard, 0, _keyDown, 16, 46, keyW);
+            AddKeyColumn(_hotkeysCard, 1, _keyUp, 242, 46, keyW);
+            AddKeyColumn(_hotkeysCard, 2, _keyReset, 468, 46, keyW);
+            AddKeyColumn(_hotkeysCard, 3, _keyMax, 16, 118, keyW);
+            AddKeyColumn(_hotkeysCard, 4, _keyReconnect, 242, 118, keyW);
+            AddKeyColumn(_hotkeysCard, 5, _keyBgPanel, 468, 118, keyW);
 
-            // Row 4: Footer
-            _settingsHint.Location = new Point(16, 229);
-            _settingsHint.Size = new Size(520, 20);
+            // Footer: Hint + Defaults + Save
+            _settingsHint.Location = new Point(margin, 518);
+            _settingsHint.Size = new Size(cardW - 306, 20);
+            _settingsHint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _settingsHint.Font = new Font("Segoe UI", 8.5f);
-            _settingsHint.BackColor = Theme.CardBg;
+            _settingsHint.BackColor = Theme.Bg;
             _settingsHint.ForeColor = Theme.TextMuted;
-            _settingsHint.Text = "Изменения применяются в запущенной игре автоматически.";
-            _controlsCard.Controls.Add(_settingsHint);
+            _settingsHint.UseMnemonic = false;
+            _settingsHint.AutoEllipsis = true;
+            page.Controls.Add(_settingsHint);
 
-            _defaultsButton.Text = "По умолчанию";
             _defaultsButton.Style = ButtonStyle.Subtle;
-            _defaultsButton.Location = new Point(cardW - 178 - 10 - 134, 222);
+            _defaultsButton.Location = new Point(page.Width - margin - 160 - 10 - 134, 512);
             _defaultsButton.Size = new Size(134, 32);
             _defaultsButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _defaultsButton.Click += delegate { ResetToDefaults(); };
-            _controlsCard.Controls.Add(_defaultsButton);
+            page.Controls.Add(_defaultsButton);
 
-            _saveSettingsButton.Text = "Сохранить настройки";
             _saveSettingsButton.Style = ButtonStyle.Secondary;
-            _saveSettingsButton.Location = new Point(cardW - 178, 222);
-            _saveSettingsButton.Size = new Size(162, 32);
+            _saveSettingsButton.Location = new Point(page.Width - margin - 160, 512);
+            _saveSettingsButton.Size = new Size(160, 32);
             _saveSettingsButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _saveSettingsButton.Click += delegate { SaveSettings(false); };
-            _controlsCard.Controls.Add(_saveSettingsButton);
+            page.Controls.Add(_saveSettingsButton);
+        }
 
-            // ---- Card 3: Diagnostics & log
-            _logCard.Title = "Журнал и диагностика";
-            _logCard.Location = new Point(margin, 610);
-            _logCard.Size = new Size(cardW, ClientSize.Height - 610 - 16);
+        private void BuildBgReferencePage(Panel page)
+        {
+            int margin = 18;
+            int cardW = page.Width - margin * 2;
+
+            _bgTopCard.Location = new Point(margin, 16);
+            _bgTopCard.Size = new Size(cardW, 92);
+            _bgTopCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            page.Controls.Add(_bgTopCard);
+
+            _bgSummaryLabel.Location = new Point(16, 44);
+            _bgSummaryLabel.Size = new Size(cardW - 16 - 140 - 8 - 140 - 20, 20);
+            _bgSummaryLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _bgSummaryLabel.Font = new Font("Segoe UI", 8.75f);
+            _bgSummaryLabel.BackColor = Theme.CardBg;
+            _bgSummaryLabel.ForeColor = Theme.TextMuted;
+            _bgSummaryLabel.UseMnemonic = false;
+            _bgSummaryLabel.AutoEllipsis = true;
+            _bgTopCard.Controls.Add(_bgSummaryLabel);
+
+            _openBgBrowserButton.Style = ButtonStyle.Subtle;
+            _openBgBrowserButton.Font = new Font("Segoe UI Semibold", 8.25f);
+            _openBgBrowserButton.Size = new Size(140, 28);
+            _openBgBrowserButton.Location = new Point(cardW - 16 - 140 - 8 - 140, 40);
+            _openBgBrowserButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _openBgBrowserButton.Click += delegate { OpenBgBrowser(); };
+            _bgTopCard.Controls.Add(_openBgBrowserButton);
+
+            _updateBgButton.IconKind = IconKind.Refresh;
+            _updateBgButton.Style = ButtonStyle.GoldAccent;
+            _updateBgButton.Font = new Font("Segoe UI Semibold", 8.25f);
+            _updateBgButton.Size = new Size(140, 28);
+            _updateBgButton.Location = new Point(cardW - 16 - 140, 40);
+            _updateBgButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _updateBgButton.Click += delegate { DoUpdateBgDatabase(false); };
+            _bgTopCard.Controls.Add(_updateBgButton);
+
+            _bgProgressBar.Location = new Point(16, 75);
+            _bgProgressBar.Size = new Size(cardW - 32, 6);
+            _bgProgressBar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _bgTopCard.Controls.Add(_bgProgressBar);
+
+            // Category filter tabs + search
+            int tabW = 98;
+            int tabGap = 6;
+            for (int i = 0; i < 5; i++)
+            {
+                int idx = i;
+                RoundButton tb = new RoundButton();
+                tb.Size = new Size(tabW, 28);
+                tb.Location = new Point(margin + i * (tabW + tabGap), 118);
+                tb.Font = new Font("Segoe UI Semibold", 8.25f);
+                tb.Style = (i == 0) ? ButtonStyle.PrimaryBlue : ButtonStyle.Subtle;
+                tb.Click += delegate { SelectEmbeddedBgTab(idx); };
+                page.Controls.Add(tb);
+                _bgTabButtons[i] = tb;
+            }
+
+            _bgSearchHost.Location = new Point(margin + 5 * (tabW + tabGap) + 4, 118);
+            _bgSearchHost.Size = new Size(page.Width - margin - (margin + 5 * (tabW + tabGap) + 4), 28);
+            _bgSearchHost.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _bgSearchHost.InnerBox.Font = new Font("Segoe UI", 9f);
+            _bgSearchHost.InnerBox.TextChanged += delegate { PopulateEmbeddedBgList(); };
+            page.Controls.Add(_bgSearchHost);
+
+            int bodyTop = 156;
+            int bodyH = page.Height - bodyTop - 16;
+
+            _bgListCard.Location = new Point(margin, bodyTop);
+            _bgListCard.Size = new Size(274, bodyH);
+            _bgListCard.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
+            page.Controls.Add(_bgListCard);
+
+            _bgListBox.Location = new Point(10, 42);
+            _bgListBox.Size = new Size(254, bodyH - 52);
+            _bgListBox.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            _bgListBox.BorderStyle = BorderStyle.None;
+            _bgListBox.DrawMode = DrawMode.OwnerDrawFixed;
+            _bgListBox.ItemHeight = 26;
+            _bgListBox.BackColor = Theme.InputBg;
+            _bgListBox.ForeColor = Theme.TextPrimary;
+            _bgListBox.IntegralHeight = false;
+            _bgListBox.HandleCreated += delegate { Theme.ApplyDarkScrollbars(_bgListBox); };
+            _bgListBox.DrawItem += DrawEmbeddedBgListItem;
+            _bgListBox.SelectedIndexChanged += delegate { RenderEmbeddedBgDetail(); };
+            _bgListCard.Controls.Add(_bgListBox);
+
+            _bgDetailCard.GoldHeaderAccent = true;
+            _bgDetailCard.Location = new Point(margin + 286, bodyTop);
+            _bgDetailCard.Size = new Size(cardW - 286, bodyH);
+            _bgDetailCard.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            page.Controls.Add(_bgDetailCard);
+
+            _bgDetailTitle.Location = new Point(16, 42);
+            _bgDetailTitle.Size = new Size(_bgDetailCard.Width - 32, 24);
+            _bgDetailTitle.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _bgDetailTitle.Font = new Font("Segoe UI Semibold", 11.5f);
+            _bgDetailTitle.ForeColor = Theme.GoldBright;
+            _bgDetailTitle.BackColor = Theme.CardBg;
+            _bgDetailTitle.UseMnemonic = false;
+            _bgDetailTitle.AutoEllipsis = true;
+            _bgDetailCard.Controls.Add(_bgDetailTitle);
+
+            _bgDetailSub.Location = new Point(16, 68);
+            _bgDetailSub.Size = new Size(_bgDetailCard.Width - 32, 18);
+            _bgDetailSub.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _bgDetailSub.Font = new Font("Segoe UI", 8.5f);
+            _bgDetailSub.ForeColor = Theme.TextMuted;
+            _bgDetailSub.BackColor = Theme.CardBg;
+            _bgDetailSub.UseMnemonic = false;
+            _bgDetailSub.AutoEllipsis = true;
+            _bgDetailCard.Controls.Add(_bgDetailSub);
+
+            _bgDetailBodyHost.Location = new Point(16, 94);
+            _bgDetailBodyHost.Size = new Size(_bgDetailCard.Width - 32, bodyH - 108);
+            _bgDetailBodyHost.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            _bgDetailBodyHost.InnerBox.Multiline = true;
+            _bgDetailBodyHost.InnerBox.ReadOnly = true;
+            _bgDetailBodyHost.InnerBox.ScrollBars = ScrollBars.Vertical;
+            _bgDetailBodyHost.InnerBox.Font = new Font("Segoe UI", 9f);
+            _bgDetailBodyHost.InnerBox.ForeColor = Theme.TextPrimary;
+            _bgDetailCard.Controls.Add(_bgDetailBodyHost);
+        }
+
+        private void BuildDiagnosticsPage(Panel page)
+        {
+            int margin = 18;
+            int cardW = page.Width - margin * 2;
+
+            _cascCard.Location = new Point(margin, 16);
+            _cascCard.Size = new Size(cardW, 102);
+            _cascCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            page.Controls.Add(_cascCard);
+
+            _cascSummaryLabel.Location = new Point(16, 46);
+            _cascSummaryLabel.Size = new Size(cardW - 16 - 166 - 8 - 134 - 20, 38);
+            _cascSummaryLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _cascSummaryLabel.Font = new Font("Segoe UI", 8.75f);
+            _cascSummaryLabel.BackColor = Theme.CardBg;
+            _cascSummaryLabel.ForeColor = Theme.TextMuted;
+            _cascSummaryLabel.UseMnemonic = false;
+            _cascSummaryLabel.AutoEllipsis = true;
+            _cascCard.Controls.Add(_cascSummaryLabel);
+
+            _checkCascButton.Style = ButtonStyle.Subtle;
+            _checkCascButton.Font = new Font("Segoe UI Semibold", 8.5f);
+            _checkCascButton.Size = new Size(134, 30);
+            _checkCascButton.Location = new Point(cardW - 16 - 166 - 8 - 134, 46);
+            _checkCascButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _checkCascButton.Click += delegate { RunCascCheckManually(); };
+            _cascCard.Controls.Add(_checkCascButton);
+
+            _recoverCascButton.Style = ButtonStyle.Subtle;
+            _recoverCascButton.Font = new Font("Segoe UI Semibold", 8.5f);
+            _recoverCascButton.Size = new Size(166, 30);
+            _recoverCascButton.Location = new Point(cardW - 16 - 166, 46);
+            _recoverCascButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _recoverCascButton.Click += delegate { DoRecoverFromCasc(); };
+            _cascCard.Controls.Add(_recoverCascButton);
+
+            _logCard.Location = new Point(margin, 130);
+            _logCard.Size = new Size(cardW, page.Height - 130 - 16);
             _logCard.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            Controls.Add(_logCard);
+            page.Controls.Add(_logCard);
 
-            _playerLogButton.Text = "Лог игры";
             _playerLogButton.Style = ButtonStyle.Subtle;
             _playerLogButton.Font = new Font("Segoe UI Semibold", 8f);
-            _playerLogButton.Size = new Size(90, 24);
-            _playerLogButton.Location = new Point(cardW - 16 - 84 - 6 - 94 - 6 - 90, 6);
+            _playerLogButton.Size = new Size(94, 24);
+            _playerLogButton.Location = new Point(cardW - 16 - 86 - 6 - 94 - 6 - 94, 6);
             _playerLogButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _playerLogButton.Click += delegate { LoadPlayerLog(); };
             _logCard.Controls.Add(_playerLogButton);
-            _toolTip.SetToolTip(_playerLogButton, "Показать последние записи [SpeedMod] из Player.log");
 
-            _copyLogButton.Text = "Копировать";
             _copyLogButton.Style = ButtonStyle.Subtle;
             _copyLogButton.Font = new Font("Segoe UI Semibold", 8f);
             _copyLogButton.Size = new Size(94, 24);
-            _copyLogButton.Location = new Point(cardW - 16 - 84 - 6 - 94, 6);
+            _copyLogButton.Location = new Point(cardW - 16 - 86 - 6 - 94, 6);
             _copyLogButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _copyLogButton.Click += delegate { CopyLog(); };
             _logCard.Controls.Add(_copyLogButton);
 
-            _clearLogButton.Text = "Очистить";
             _clearLogButton.Style = ButtonStyle.Subtle;
             _clearLogButton.Font = new Font("Segoe UI Semibold", 8f);
-            _clearLogButton.Size = new Size(84, 24);
-            _clearLogButton.Location = new Point(cardW - 16 - 84, 6);
+            _clearLogButton.Size = new Size(86, 24);
+            _clearLogButton.Location = new Point(cardW - 16 - 86, 6);
             _clearLogButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _clearLogButton.Click += delegate { _logHost.InnerBox.Clear(); };
             _logCard.Controls.Add(_clearLogButton);
@@ -705,21 +1082,19 @@ namespace SpeedModLauncher
             _logHost.InnerBox.ReadOnly = true;
             _logHost.InnerBox.ScrollBars = ScrollBars.Vertical;
             _logHost.InnerBox.Font = new Font("Consolas", 8.5f);
-            _logHost.InnerBox.ForeColor = Color.FromArgb(204, 214, 232);
+            _logHost.InnerBox.ForeColor = Color.FromArgb(228, 220, 206);
             _logCard.Controls.Add(_logHost);
-
-            AcceptButton = null;
         }
 
-        private void AddKeyColumn(Control parent, int index, string caption, DarkComboBox box, int left, int top, int width)
+        private void AddKeyColumn(Control parent, int index, DarkComboBox box, int left, int top, int width)
         {
             Label label = new Label();
-            label.Text = caption;
             label.ForeColor = Theme.TextMuted;
             label.BackColor = Theme.CardBg;
             label.Font = new Font("Segoe UI", 8.5f);
             label.Location = new Point(left, top);
-            label.AutoSize = true;
+            label.Size = new Size(width, 18);
+            label.UseMnemonic = false;
             parent.Controls.Add(label);
             _keyLabels[index] = label;
 
@@ -731,21 +1106,110 @@ namespace SpeedModLauncher
             parent.Controls.Add(box);
         }
 
+        // ------------------------------------------------------------------ navigation & tray
+
+        private void SelectPage(int index)
+        {
+            _activePage = index;
+            for (int i = 0; i < 4; i++)
+            {
+                _pages[i].Visible = (i == index);
+                _navButtons[i].Style = (i == index) ? ButtonStyle.NavActive : ButtonStyle.NavItem;
+            }
+            UpdatePageTitle();
+            if (index == 2)
+            {
+                RebuildEmbeddedCardIndex();
+                PopulateEmbeddedBgList();
+            }
+        }
+
+        private void UpdatePageTitle()
+        {
+            if (_activePage == 0) _pageTitleLabel.Text = Loc.T("Главная — Управление и запуск", "Overview — Launch & Speed Control");
+            else if (_activePage == 1) _pageTitleLabel.Text = Loc.T("Оверлей, память боёв и горячие клавиши", "Overlay, Opponent Memory & Hotkeys");
+            else if (_activePage == 2) _pageTitleLabel.Text = Loc.T("База Battlegrounds (S15: Искажённая Империя)", "Battlegrounds Reference (S15: Warped Empire)");
+            else _pageTitleLabel.Text = Loc.T("Диагностика CASC и журнал мода", "CASC Verification & Diagnostics Log");
+        }
+
+        private void SetupTray(Icon appIcon)
+        {
+            try
+            {
+                _trayMenu = new ContextMenuStrip();
+                _trayOpenItem = new ToolStripMenuItem("Open SpeedMod");
+                _trayOpenItem.Click += delegate { RestoreFromTray(); };
+                _trayResetSpeedItem = new ToolStripMenuItem("Speed x1");
+                _trayResetSpeedItem.Click += delegate { SetSpeedDirect(1f); };
+                _trayMaxSpeedItem = new ToolStripMenuItem("Speed MAX");
+                _trayMaxSpeedItem.Click += delegate { SetSpeedDirect((float)_maxStepper.Value); };
+                _trayReconnectItem = new ToolStripMenuItem("Reconnect");
+                _trayReconnectItem.Click += delegate { DoLauncherReconnect(); };
+                _trayExitItem = new ToolStripMenuItem("Exit");
+                _trayExitItem.Click += delegate
+                {
+                    if (_trayIcon != null) _trayIcon.Visible = false;
+                    Close();
+                };
+                _trayMenu.Items.AddRange(new ToolStripItem[]
+                {
+                    _trayOpenItem,
+                    new ToolStripSeparator(),
+                    _trayResetSpeedItem,
+                    _trayMaxSpeedItem,
+                    _trayReconnectItem,
+                    new ToolStripSeparator(),
+                    _trayExitItem
+                });
+
+                _trayIcon = new NotifyIcon();
+                _trayIcon.Text = "SpeedMod Launcher v" + InstallerCore.AppVersion;
+                if (appIcon != null) _trayIcon.Icon = appIcon;
+                _trayIcon.ContextMenuStrip = _trayMenu;
+                _trayIcon.Visible = _minimizeToTrayToggle.Checked;
+                _trayIcon.DoubleClick += delegate { RestoreFromTray(); };
+
+                Resize += delegate
+                {
+                    if (_minimizeToTrayToggle.Checked && WindowState == FormWindowState.Minimized)
+                    {
+                        if (_trayIcon != null) _trayIcon.Visible = true;
+                        Hide();
+                    }
+                };
+            }
+            catch
+            {
+            }
+        }
+
+        private void RestoreFromTray()
+        {
+            Show();
+            WindowState = FormWindowState.Normal;
+            Activate();
+        }
+
+        // ------------------------------------------------------------------ localization
+
         private string FormatLanguageButtonText()
         {
             if (Loc.Setting == "auto")
             {
                 return "Auto (" + (Loc.IsRu ? "RU" : "EN") + ")";
             }
-            return Loc.Setting == "ru" ? "Язык: RU" : "Lang: EN";
+            return Loc.Setting == "ru" ? "RU" : "EN";
         }
 
         private void ApplyLocalization()
         {
-            Text = Loc.T("SpeedMod Launcher — Hearthstone", "SpeedMod Launcher — Hearthstone");
-            _subtitleLabel.Text = Loc.T(
-                "Ускорение анимаций Hearthstone · оверлей · проверка CASC",
-                "Hearthstone animation speed mod · overlay · CASC check");
+            _subtitleLabel.Text = Loc.T("Хроно-мод Hearthstone", "Hearthstone Chrono Mod");
+            _navButtons[0].Text = Loc.T("Главная", "Overview");
+            _navButtons[1].Text = Loc.T("Оверлей и клавиши", "Overlay & Keys");
+            _navButtons[2].Text = Loc.T("База БГ", "BG Reference");
+            _navButtons[3].Text = Loc.T("Диагностика", "Diagnostics");
+            UpdatePageTitle();
+
             _refreshButton.Text = Loc.T("Обновить", "Refresh");
             _toolTip.SetToolTip(_refreshButton, Loc.T(
                 "Перепроверить файлы игры, состояние мода, дампы CASC и обновления на GitHub",
@@ -754,68 +1218,78 @@ namespace SpeedModLauncher
             _toolTip.SetToolTip(_langButton, Loc.T(
                 "Переключить язык интерфейса и базы БГ: Auto (ОС) -> EN -> RU",
                 "Switch UI and BG database language: Auto (OS) -> EN -> RU"));
+
             if (_pendingAppUpdate != null && _pendingAppUpdate.UpdateAvailable)
             {
                 _appUpdateButton.Text = Loc.T("Обновить ", "Update ") + _pendingAppUpdate.TagName;
                 _toolTip.SetToolTip(_appUpdateButton, Loc.T(
-                    "Нажмите, чтобы скачать SpeedMod " + _pendingAppUpdate.TagName + " с GitHub и автоматически перезапустить лаунчер",
-                    "Click to download SpeedMod " + _pendingAppUpdate.TagName + " from GitHub and automatically restart launcher"));
+                    "Нажмите, чтобы скачать SpeedMod " + _pendingAppUpdate.TagName + " с GitHub и перезапустить лаунчер",
+                    "Click to download SpeedMod " + _pendingAppUpdate.TagName + " from GitHub and restart launcher"));
             }
 
-            _statusCard.Title = Loc.T("Папка игры, CASC-дамп и база Battlegrounds", "Game Folder, CASC Verification & Battlegrounds DB");
+            // Page 0
+            _statusCard.Title = Loc.T("Папка Hearthstone и состояние мода", "Hearthstone Folder & Mod Status");
             _browseButton.Text = Loc.T("Обзор…", "Browse…");
             _openFolderButton.Text = Loc.T("Папка", "Folder");
-            _toolTip.SetToolTip(_openFolderButton, Loc.T("Открыть папку с файлами мода и SpeedMod.json", "Open folder containing mod files and SpeedMod.json"));
-            _checkCascButton.Text = Loc.T("Проверить CASC", "Check CASC");
-            _toolTip.SetToolTip(_checkCascButton, Loc.T(
-                "Сверить Assembly-CSharp.dll с локальным хранилищем CASC, проверить 5 хуков мода и актуальный билд Blizzard",
-                "Verify Assembly-CSharp.dll against local CASC storage, check all 5 mod hooks and live Blizzard build"));
-            _recoverCascButton.Text = Loc.T("Восстановить из CASC", "Recover from CASC");
-            _toolTip.SetToolTip(_recoverCascButton, Loc.T(
-                "Скачать/извлечь чистый ванильный Assembly-CSharp.dll из CASC с проверкой MD5 (полезно вместо Scan and Repair)",
-                "Extract or download clean vanilla Assembly-CSharp.dll from CASC with MD5 verification"));
-            _openBgBrowserButton.Text = Loc.T("Справочник БГ", "BG Reference");
-            _toolTip.SetToolTip(_openBgBrowserButton, Loc.T(
-                "Открыть справочник компов, Хрономальной таверны, механик S15, уникальных карт и истории БГ",
-                "Open Battlegrounds comps, Timewarped Tavern, S15 mechanics, unique cards & match history browser"));
-            _updateBgButton.Text = Loc.T("Обновить базу БГ", "Update BG DB");
-            _toolTip.SetToolTip(_updateBgButton, Loc.T(
-                "Скачать свежие данные БГ с HearthstoneJSON, Firestone и HSReplay",
-                "Download latest Battlegrounds data from HearthstoneJSON, Firestone and HSReplay"));
+            _toolTip.SetToolTip(_openFolderButton, Loc.T("Открыть папку с файлами мода и SpeedMod.json", "Open folder with SpeedMod.dll and SpeedMod.json"));
 
             _launchButton.Text = Loc.T("Запустить игру", "Launch Game");
             _toolTip.SetToolTip(_launchButton, Loc.T(
                 "Автоматически установит/обновит мод при необходимости, сохранит настройки и запустит Hearthstone",
-                "Automatically installs/updates the mod if needed, saves settings and launches Hearthstone"));
+                "Automatically installs/updates mod if needed, saves settings and launches Hearthstone"));
             _restoreButton.Text = Loc.T("Вернуть оригинал", "Restore Original");
             _closeOnLaunchToggle.Text = Loc.T("Закрывать после запуска", "Close after launch");
             _toolTip.SetToolTip(_closeOnLaunchToggle, Loc.T(
-                "Выключите, если держите лаунчер на втором мониторе для управления мышью",
-                "Turn off if you keep the launcher open on a second monitor for mouse control"));
+                "Выключите, если держите лаунчер на втором мониторе или в трее",
+                "Turn off if keeping launcher open on second monitor or tray"));
 
-            _controlsCard.Title = Loc.T("Управление скоростью, оверлей и горячие клавиши", "Speed Control, Overlay & Hotkeys");
+            _speedCard.Title = Loc.T("Управление скоростью и реконнект", "Speed Control & Fast Reconnect");
             _toolTip.SetToolTip(_minusButton, Loc.T("Уменьшить скорость на шаг", "Decrease speed by step"));
             _toolTip.SetToolTip(_plusButton, Loc.T("Увеличить скорость на шаг", "Increase speed by step"));
-            _toolTip.SetToolTip(_speedReadout, Loc.T("Нажмите для переключения x1 ↔ предыдущая скорость", "Click to toggle x1 <-> remembered speed"));
-            _toolTip.SetToolTip(_resetQuickButton, Loc.T("Быстрый сброс на x1", "Quick reset to x1"));
-            _toolTip.SetToolTip(_maxQuickButton, Loc.T("Быстро установить максимум скорости", "Quickly set maximum speed"));
-            _toolTip.SetToolTip(_reconnectButton, Loc.T("Быстрое переподключение к текущему матчу в запущенном Hearthstone", "Fast reconnect to active match in running Hearthstone"));
+            _toolTip.SetToolTip(_speedReadout, Loc.T("Нажмите для переключения x1 <-> предыдущая скорость", "Click to toggle x1 <-> remembered speed"));
+            _toolTip.SetToolTip(_headerSpeedBadge, Loc.T("Быстрое переключение x1 <-> запомненная скорость", "Quick toggle x1 <-> remembered speed"));
+            _toolTip.SetToolTip(_reconnectButton, Loc.T("Быстрое переподключение к матчу с сохранением столов БГ", "Fast match reconnect preserving BG boards"));
+            _toolTip.SetToolTip(_headerReconnectButton, Loc.T("Быстрое переподключение к текущему матчу", "Fast reconnect to active match"));
+            _presetLabel.Text = Loc.T("Пресеты:", "Presets:");
+            _quickSpeedHint.Text = Loc.T(
+                "В игре: колесо мыши над плашкой меняет скорость по ±0.25, кнопка MAX — сразу на максимум.",
+                "In-game: mouse wheel over the speed pill steps by ±0.25, MAX jumps straight to max speed.");
 
+            // Page 1
+            _overlayCard.Title = Loc.T("Настройки внутриигрового оверлея", "In-Game Overlay Preferences");
+            _showOverlayToggle.Text = Loc.T("Мини-панель (− / xN / MAX / +)", "Speed Pill (− / xN / MAX / +)");
+            _toolTip.SetToolTip(_showOverlayToggle, Loc.T(
+                "Показывать перетаскиваемую мини-панель управления скоростью поверх Hearthstone",
+                "Show draggable speed control mini-pill overlay inside Hearthstone"));
+            _showBgHelperToggle.Text = Loc.T("Помощник БГ (оверлей + столы)", "BG Assistant (overlay & boards)");
+            _toolTip.SetToolTip(_showBgHelperToggle, Loc.T(
+                "Включить Помощник Battlegrounds: выбор героя, компы, Хрономалия, столы соперников (F6)",
+                "Enable Battlegrounds Assistant: hero picker, meta comps, Timewarped, opponent boards (F6)"));
+            _showStatusToggle.Text = Loc.T("Уведомления скорости в игре", "In-game Status Toasts");
+            _showOpponentMemoryToggle.Text = Loc.T("Память боя на лидерборде (+урон)", "Opponent Memory Badge (+/-dmg)");
+            _toolTip.SetToolTip(_showOpponentMemoryToggle, Loc.T(
+                "Показывать исход и урон прошлого боя рядом с портретом соперника на лидерборде",
+                "Show last combat outcome & damage badge beside previous opponent on leaderboard"));
+            _showPingOverlayToggle.Text = Loc.T("Пинг сервера и регион (ms · EU)", "Server Ping & Region Overlay");
+            _toolTip.SetToolTip(_showPingOverlayToggle, Loc.T(
+                "Показывать задержку до игрового сервера и регион (EU/US/ASIA) под плашкой скорости",
+                "Show match-server latency & region (EU/US/ASIA) beneath the speed pill"));
+            _lockOverlayToggle.Text = Loc.T("Закрепить позицию (без перетаск.)", "Lock Overlay Position");
+            _toolTip.SetToolTip(_lockOverlayToggle, Loc.T(
+                "Запретить случайное перетаскивание плашки скорости и окна Помощника БГ мышью",
+                "Prevent accidental mouse dragging of Speed Pill and BG Assistant panel"));
+
+            _scaleLabel.Text = Loc.T("Масштаб плашки", "Pill Scale");
+            _opacityLabel.Text = Loc.T("Прозрачность", "Opacity");
             _stepLabel.Text = Loc.T("Шаг", "Step");
             _maxLabel.Text = Loc.T("Макс. (F4)", "Max (F4)");
-            _showOverlayToggle.Text = Loc.T("Кнопки (−/+/BG)", "Buttons (−/+/BG)");
-            _toolTip.SetToolTip(_showOverlayToggle, Loc.T(
-                "Включить/отключить перетаскиваемую мини-панель с кнопками прямо поверх окна Hearthstone",
-                "Show/hide draggable speed & BG mini-overlay on top of Hearthstone"));
-            _showBgHelperToggle.Text = Loc.T("Помощник БГ", "BG Assistant");
-            _toolTip.SetToolTip(_showBgHelperToggle, Loc.T(
-                "Включить оверлей Battlegrounds (выбор героя, компы, Хрономальная таверна, столы соперников, кнопка BG / F6)",
-                "Enable Battlegrounds overlay (hero picker, meta comps, Timewarped Tavern, opponent boards, BG / F6)"));
-            _showStatusToggle.Text = Loc.T("Статус в игре", "In-game status");
-            _toolTip.SetToolTip(_showStatusToggle, Loc.T(
-                "Показывать всплывающие уведомления о скорости и переподключении в игре",
-                "Show speed & reconnect toast notifications inside Hearthstone"));
+            _resetOverlayPosButton.Text = Loc.T("Сбросить позиции", "Reset Overlay Pos");
+            _toolTip.SetToolTip(_resetOverlayPosButton, Loc.T(
+                "Вернуть плашку скорости и окно БГ на стандартные места экрана",
+                "Reset Speed Pill and BG panel coordinates to default positions"));
+            _minimizeToTrayToggle.Text = Loc.T("Сворачивать в трей", "Minimize to tray");
 
+            _hotkeysCard.Title = Loc.T("Горячие клавиши в игре", "In-Game Hotkeys");
             if (_keyLabels[0] != null) _keyLabels[0].Text = Loc.T("Медленнее", "Slower");
             if (_keyLabels[1] != null) _keyLabels[1].Text = Loc.T("Быстрее", "Faster");
             if (_keyLabels[2] != null) _keyLabels[2].Text = Loc.T("Сброс / Возврат", "Reset / Toggle");
@@ -832,17 +1306,53 @@ namespace SpeedModLauncher
             else
             {
                 _saveSettingsButton.Text = Loc.T("Сохранить настройки *", "Save Settings *");
-                _settingsHint.Text = Loc.T("Есть несохранённые изменения (применятся после сохранения или запуска игры).", "Unsaved changes (will apply on Save or Launch).");
+                _settingsHint.Text = Loc.T("Есть несохранённые изменения (применятся после сохранения или запуска).", "Unsaved changes (will apply on Save or Launch).");
             }
 
-            _logCard.Title = Loc.T("Журнал и диагностика", "Log & Diagnostics");
+            // Page 2: Embedded BG Reference
+            _bgTopCard.Title = Loc.T("Локальная база Battlegrounds (HearthstoneJSON + Firestone + HSReplay)", "Local Battlegrounds Database (HearthstoneJSON + Firestone + HSReplay)");
+            _openBgBrowserButton.Text = Loc.T("Отдельное окно", "Pop-out Window");
+            _updateBgButton.Text = Loc.T("Обновить базу БГ", "Update BG DB");
+            string[] bgTabs = new string[] {
+                Loc.T("Компы", "Comps"),
+                Loc.T("Хрономалия", "Timewarp"),
+                Loc.T("Уник / S15", "Unique/S15"),
+                Loc.T("Герои", "Heroes"),
+                Loc.T("История", "History")
+            };
+            for (int i = 0; i < 5; i++)
+            {
+                _bgTabButtons[i].Text = bgTabs[i];
+            }
+            _bgDetailCard.Title = Loc.T("Подробности", "Details");
+
+            // Page 3: Diagnostics
+            _cascCard.Title = Loc.T("Проверка локального CASC и актуального билда Blizzard", "Local CASC Integrity & Blizzard Live Build Check");
+            _checkCascButton.Text = Loc.T("Проверить CASC", "Check CASC");
+            _recoverCascButton.Text = Loc.T("Восстановить из CASC", "Recover from CASC");
+            _logCard.Title = Loc.T("Журнал и диагностика", "Diagnostics & Log");
             _playerLogButton.Text = Loc.T("Лог игры", "Game Log");
-            _toolTip.SetToolTip(_playerLogButton, Loc.T("Показать последние записи [SpeedMod] из Player.log", "Show latest [SpeedMod] lines from Player.log"));
             _copyLogButton.Text = Loc.T("Копировать", "Copy");
             _clearLogButton.Text = Loc.T("Очистить", "Clear");
 
+            // Tray items
+            if (_trayOpenItem != null) _trayOpenItem.Text = Loc.T("Открыть SpeedMod", "Open SpeedMod");
+            if (_trayResetSpeedItem != null) _trayResetSpeedItem.Text = Loc.T("Скорость x1", "Speed x1");
+            if (_trayMaxSpeedItem != null) _trayMaxSpeedItem.Text = Loc.T("Скорость MAX", "Speed MAX");
+            if (_trayReconnectItem != null) _trayReconnectItem.Text = Loc.T("Реконнект", "Reconnect");
+            if (_trayExitItem != null) _trayExitItem.Text = Loc.T("Выход", "Exit");
+
+            PopulateEmbeddedBgList();
+            UpdateSpeedReadoutStyle();
+
             _statusCard.Invalidate();
-            _controlsCard.Invalidate();
+            _speedCard.Invalidate();
+            _overlayCard.Invalidate();
+            _hotkeysCard.Invalidate();
+            _bgTopCard.Invalidate();
+            _bgListCard.Invalidate();
+            _bgDetailCard.Invalidate();
+            _cascCard.Invalidate();
             _logCard.Invalidate();
         }
 
@@ -880,6 +1390,8 @@ namespace SpeedModLauncher
             }
         }
 
+        // ------------------------------------------------------------------ timers & lifecycle
+
         private void SetupTimers()
         {
             _pollTimer.Interval = 1000;
@@ -904,6 +1416,17 @@ namespace SpeedModLauncher
             _pollTimer.Dispose();
             _saveFlashTimer.Stop();
             _saveFlashTimer.Dispose();
+            if (_trayIcon != null)
+            {
+                _trayIcon.Visible = false;
+                _trayIcon.Dispose();
+                _trayIcon = null;
+            }
+            if (_trayMenu != null)
+            {
+                _trayMenu.Dispose();
+                _trayMenu = null;
+            }
             base.OnFormClosed(e);
         }
 
@@ -939,10 +1462,7 @@ namespace SpeedModLauncher
 
         private void RefreshAllWithCasc()
         {
-            if (_busy)
-            {
-                return;
-            }
+            if (_busy) return;
             RefreshFastState();
             RefreshBgDbBanner();
             StartBackgroundCascCheck(false);
@@ -956,10 +1476,7 @@ namespace SpeedModLauncher
 
         private void RunCascCheckManually()
         {
-            if (!EnsureGameSelected() || _busy)
-            {
-                return;
-            }
+            if (!EnsureGameSelected() || _busy) return;
             RefreshFastState();
             StartBackgroundCascCheck(true);
         }
@@ -970,22 +1487,18 @@ namespace SpeedModLauncher
             {
                 dialog.Description = Loc.T(
                     "Выберите папку Hearthstone (та, где лежит Hearthstone_Data)",
-                    "Select Hearthstone folder (the one containing Hearthstone_Data)");
+                    "Select Hearthstone folder (containing Hearthstone_Data)");
                 if (!string.IsNullOrEmpty(_resolvedGame) && Directory.Exists(_resolvedGame))
                 {
                     dialog.SelectedPath = _resolvedGame;
                 }
-
-                if (dialog.ShowDialog(this) != DialogResult.OK)
-                {
-                    return;
-                }
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
                 if (!InstallerCore.LooksLikeHearthstone(dialog.SelectedPath))
                 {
                     MessageBox.Show(this,
                         Loc.T("В этой папке нет Hearthstone_Data\\Managed\\Assembly-CSharp.dll.\nВыберите корневую папку игры.",
-                              "Hearthstone_Data\\Managed\\Assembly-CSharp.dll was not found in this folder.\nSelect the root Hearthstone folder."),
+                              "Hearthstone_Data\\Managed\\Assembly-CSharp.dll was not found here.\nSelect the root Hearthstone folder."),
                         "SpeedMod", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
@@ -1004,23 +1517,13 @@ namespace SpeedModLauncher
 
         private void OpenManagedFolder()
         {
-            if (!EnsureGameSelected())
-            {
-                return;
-            }
-
+            if (!EnsureGameSelected()) return;
             string cfgPath = InstallerCore.ConfigPathFor(_resolvedGame);
             string managed = InstallerCore.ManagedDirFor(_resolvedGame);
             try
             {
-                if (File.Exists(cfgPath))
-                {
-                    Process.Start("explorer.exe", "/select,\"" + cfgPath + "\"");
-                }
-                else if (Directory.Exists(managed))
-                {
-                    Process.Start("explorer.exe", "\"" + managed + "\"");
-                }
+                if (File.Exists(cfgPath)) Process.Start("explorer.exe", "/select,\"" + cfgPath + "\"");
+                else if (Directory.Exists(managed)) Process.Start("explorer.exe", "\"" + managed + "\"");
             }
             catch (Exception ex)
             {
@@ -1042,14 +1545,12 @@ namespace SpeedModLauncher
                 return;
             }
 
-            string readyReconnectText = Loc.T("Реконнект", "Reconnect");
             if (_reconnectCooldownUntil > DateTime.UtcNow)
             {
                 UpdateActionStates(_lastStatus);
             }
-            else if (_reconnectButton.Text != readyReconnectText)
+            else if (_reconnectButton.Text != Loc.T("Реконнект", "Reconnect"))
             {
-                _reconnectButton.Text = readyReconnectText;
                 UpdateActionStates(_lastStatus);
             }
 
@@ -1089,10 +1590,7 @@ namespace SpeedModLauncher
             }
 
             InstallStatus status = InstallerCore.GetStatus(_resolvedGame, false);
-            if (_cascReport != null)
-            {
-                status.Casc = _cascReport;
-            }
+            if (_cascReport != null) status.Casc = _cascReport;
             _lastStatus = status;
             _lastGameRunning = status.GameRunning;
 
@@ -1100,7 +1598,7 @@ namespace SpeedModLauncher
             {
                 _gameRunningPill.Text = Loc.T("Hearthstone запущен", "Hearthstone running");
                 _gameRunningPill.DotColor = Theme.Green;
-                _gameRunningPill.BorderColor = Color.FromArgb(42, 118, 82);
+                _gameRunningPill.BorderColor = Color.FromArgb(44, 124, 84);
             }
             else
             {
@@ -1115,11 +1613,11 @@ namespace SpeedModLauncher
                     ? (status.RuntimeOutdated
                         ? Loc.T("Мод активен. После закрытия игры обновится до v" + InstallerCore.AppVersion + ".",
                                 "Mod is active. Will update to v" + InstallerCore.AppVersion + " after closing Hearthstone.")
-                        : Loc.T("Мод активен. Кнопки − / + / Реконнект работают в реальном времени.",
-                                "Mod is active. − / + / Reconnect controls apply live."))
+                        : Loc.T("Мод активен. Кнопки скорости, пресеты и реконнект работают в реальном времени.",
+                                "Mod is active. Speed controls, presets and reconnect apply live."))
                     : Loc.T("Игра запущена без мода. Закройте игру для установки.",
                             "Game is running without the mod. Close Hearthstone to install.");
-                SetStatusDisplay(Theme.BlueHover, Loc.T("Игра запущена", "Game running"), detail, Theme.BlueHover);
+                SetStatusDisplay(Theme.TealHover, Loc.T("Игра запущена", "Game running"), detail, Theme.TealHover);
             }
             else if (status.BrokenInstall)
             {
@@ -1130,8 +1628,8 @@ namespace SpeedModLauncher
             else if (status.OriginalModPresent)
             {
                 SetStatusDisplay(Theme.Amber, Loc.T("Найден оригинальный UNDER mod", "Original UNDER mod detected"),
-                    Loc.T("Нажмите «Восстановить из CASC» (или Scan and Repair в Battle.net), затем установите этот мод.",
-                          "Click \"Recover from CASC\" (or Battle.net Scan & Repair), then install SpeedMod."), Theme.Amber);
+                    Loc.T("Восстановите чистый файл на вкладке «Диагностика», затем нажмите «Установить».",
+                          "Recover vanilla assembly in Diagnostics tab (or Battle.net Scan & Repair), then click Install."), Theme.Amber);
             }
             else if (status.NeedsRuntimeUpdate)
             {
@@ -1142,8 +1640,8 @@ namespace SpeedModLauncher
             else if (status.Ready)
             {
                 SetStatusDisplay(Theme.Green, Loc.T("Мод установлен и готов", "Mod installed & ready"),
-                    Loc.T("Скорость, оверлей и переподключение готовы к работе.",
-                          "Speed control, overlay and reconnect are ready."), Theme.Green);
+                    Loc.T("Скорость, Помощник БГ и переподключение готовы к работе.",
+                          "Speed control, BG Assistant and fast reconnect are ready."), Theme.Green);
             }
             else if (status.StaleBackup)
             {
@@ -1199,125 +1697,101 @@ namespace SpeedModLauncher
             if (hasGame && (status.NeedsRuntimeUpdate || status.StaleBackup))
             {
                 _installButton.Text = Loc.T("Обновить мод", "Update Mod");
-                _installButton.Style = ButtonStyle.GoldAccent;
+                _installButton.Style = ButtonStyle.PrimaryBlue;
             }
             else
             {
                 _installButton.Text = Loc.T("Установить", "Install");
-                _installButton.Style = (hasGame && status.Ready) ? ButtonStyle.Secondary : ButtonStyle.GoldAccent;
+                _installButton.Style = (hasGame && status.Ready) ? ButtonStyle.Secondary : ButtonStyle.PrimaryBlue;
             }
 
             bool onCooldown = _reconnectCooldownUntil > DateTime.UtcNow;
+            string recTxt;
             if (onCooldown)
             {
                 double sec = (_reconnectCooldownUntil - DateTime.UtcNow).TotalSeconds;
-                _reconnectButton.Text = Loc.T("Повтор ", "Wait ") + Math.Ceiling(sec).ToString("0", CultureInfo.InvariantCulture) + Loc.T("с", "s");
+                recTxt = Loc.T("Повтор ", "Wait ") + Math.Ceiling(sec).ToString("0", CultureInfo.InvariantCulture) + Loc.T("с", "s");
             }
             else
             {
-                _reconnectButton.Text = Loc.T("Реконнект", "Reconnect");
+                recTxt = Loc.T("Реконнект", "Reconnect");
             }
-            _reconnectButton.Enabled = !_busy && running && status.Patched && status.RuntimeExists && !onCooldown;
+            _reconnectButton.Text = recTxt;
+            _headerReconnectButton.Text = recTxt;
+            bool recEnabled = !_busy && running && status.Patched && status.RuntimeExists && !onCooldown;
+            _reconnectButton.Enabled = recEnabled;
+            _headerReconnectButton.Enabled = recEnabled;
+            if (_trayReconnectItem != null) _trayReconnectItem.Enabled = recEnabled;
         }
 
         private void UpdateCascBanner()
         {
+            string txt;
+            Color col;
             if (string.IsNullOrEmpty(_resolvedGame))
             {
-                _cascSummaryLabel.Text = Loc.T("CASC: папка игры не выбрана.", "CASC: game folder not selected.");
-                _cascSummaryLabel.ForeColor = Theme.TextMuted;
-                return;
+                txt = Loc.T("CASC: папка игры не выбрана.", "CASC: game folder not selected.");
+                col = Theme.TextMuted;
             }
-
-            if (_cascReport == null)
+            else if (_cascReport == null)
             {
-                _cascSummaryLabel.Text = Loc.T("CASC: автоматическая проверка хранилища и хуков...", "CASC: checking local storage & hooks...");
-                _cascSummaryLabel.ForeColor = Theme.TextMuted;
-                return;
+                txt = Loc.T("CASC: автоматическая проверка хранилища и хуков...", "CASC: checking local storage & hooks...");
+                col = Theme.TextMuted;
             }
-
-            if (!_cascReport.Available)
+            else if (!_cascReport.Available)
             {
-                _cascSummaryLabel.Text = "CASC: " + (_cascReport.Error ?? Loc.T("недоступно", "unavailable"));
-                _cascSummaryLabel.ForeColor = Theme.Amber;
-                return;
-            }
-
-            int totalHooks = _cascReport.HookChecks.Count;
-            int okHooks = 0;
-            for (int i = 0; i < totalHooks; i++)
-            {
-                if (_cascReport.HookChecks[i].Ok)
-                {
-                    okHooks++;
-                }
-            }
-
-            string buildPart = string.IsNullOrEmpty(_cascReport.BuildName) ? Loc.T("неизвестен", "unknown") : _cascReport.BuildName;
-            string originPart;
-            if (_cascReport.CurrentMatchesVanilla)
-            {
-                originPart = Loc.T("Оригинал подтверждён", "Vanilla verified");
-            }
-            else if (_cascReport.BackupMatchesVanilla)
-            {
-                originPart = Loc.T("Чистый бэкап подтверждён", "Clean backup verified");
+                txt = "CASC: " + (_cascReport.Error ?? Loc.T("недоступно", "unavailable"));
+                col = Theme.Amber;
             }
             else
             {
-                originPart = _cascReport.CanRecoverFromCdn
-                    ? Loc.T("Нет чистого бэкапа (можно восстановить)", "No clean backup (recoverable)")
-                    : Loc.T("Нет чистого бэкапа", "No clean backup");
-            }
-
-            string onlinePart = string.Empty;
-            if (_onlineInfo != null)
-            {
-                if (_onlineInfo.Success)
+                int totalHooks = _cascReport.HookChecks.Count;
+                int okHooks = 0;
+                for (int i = 0; i < totalHooks; i++)
                 {
-                    onlinePart = _onlineInfo.MatchesLocalBuild
-                        ? Loc.T(" · Онлайн: актуален", " · Live: up to date")
-                        : (Loc.T(" · Онлайн: доступно обновление ", " · Live update: ") + _onlineInfo.LiveVersionName);
+                    if (_cascReport.HookChecks[i].Ok) okHooks++;
                 }
-                else
+
+                string buildPart = string.IsNullOrEmpty(_cascReport.BuildName) ? Loc.T("неизвестен", "unknown") : _cascReport.BuildName;
+                string originPart = _cascReport.CurrentMatchesVanilla
+                    ? Loc.T("Оригинал подтверждён", "Vanilla verified")
+                    : (_cascReport.BackupMatchesVanilla
+                        ? Loc.T("Чистый бэкап подтверждён", "Clean backup verified")
+                        : (_cascReport.CanRecoverFromCdn
+                            ? Loc.T("Нет чистого бэкапа (можно восстановить)", "No clean backup (recoverable)")
+                            : Loc.T("Нет чистого бэкапа", "No clean backup")));
+
+                string onlinePart = string.Empty;
+                if (_onlineInfo != null)
                 {
-                    onlinePart = Loc.T(" · Онлайн: нет связи", " · Live: offline");
+                    onlinePart = _onlineInfo.Success
+                        ? (_onlineInfo.MatchesLocalBuild
+                            ? Loc.T(" · Онлайн: актуален", " · Live: up to date")
+                            : (Loc.T(" · Онлайн: доступно обновление ", " · Live update: ") + _onlineInfo.LiveVersionName))
+                        : Loc.T(" · Онлайн: нет связи", " · Live: offline");
                 }
+
+                bool allGood = (okHooks == totalHooks && totalHooks > 0) &&
+                               (_cascReport.CurrentMatchesVanilla || _cascReport.BackupMatchesVanilla);
+                txt = string.Format(CultureInfo.InvariantCulture,
+                    Loc.T("CASC {0} Билд {1} · {2} · Хуки {3}/{4}{5}",
+                          "CASC {0} Build {1} · {2} · Hooks {3}/{4}{5}"),
+                    allGood ? "✓" : "!", buildPart, originPart, okHooks, totalHooks, onlinePart);
+
+                if (totalHooks > 0 && okHooks < totalHooks) col = Theme.Red;
+                else if (allGood && (_onlineInfo == null || !_onlineInfo.Success || _onlineInfo.MatchesLocalBuild)) col = Theme.Green;
+                else col = Theme.Amber;
             }
 
-            bool allGood = (okHooks == totalHooks && totalHooks > 0) &&
-                           (_cascReport.CurrentMatchesVanilla || _cascReport.BackupMatchesVanilla);
-
-            _cascSummaryLabel.Text = string.Format(CultureInfo.InvariantCulture,
-                Loc.T("CASC {0} Билд {1} · {2} · Хуки {3}/{4}{5}",
-                      "CASC {0} Build {1} · {2} · Hooks {3}/{4}{5}"),
-                allGood ? "✓" : "!",
-                buildPart,
-                originPart,
-                okHooks,
-                totalHooks,
-                onlinePart);
-
-            if (totalHooks > 0 && okHooks < totalHooks)
-            {
-                _cascSummaryLabel.ForeColor = Theme.Red;
-            }
-            else if (allGood && (_onlineInfo == null || !_onlineInfo.Success || _onlineInfo.MatchesLocalBuild))
-            {
-                _cascSummaryLabel.ForeColor = Theme.Green;
-            }
-            else
-            {
-                _cascSummaryLabel.ForeColor = Theme.Amber;
-            }
+            _cascSummaryLabel.Text = txt;
+            _cascSummaryLabel.ForeColor = col;
+            _cascOverviewLabel.Text = txt;
+            _cascOverviewLabel.ForeColor = col;
         }
 
         private void StartBackgroundCascCheck(bool verboseLog)
         {
-            if (string.IsNullOrEmpty(_resolvedGame) || !InstallerCore.LooksLikeHearthstone(_resolvedGame))
-            {
-                return;
-            }
+            if (string.IsNullOrEmpty(_resolvedGame) || !InstallerCore.LooksLikeHearthstone(_resolvedGame)) return;
 
             string gamePath = _resolvedGame;
             int seq = Interlocked.Increment(ref _cascCheckSeq);
@@ -1326,8 +1800,11 @@ namespace SpeedModLauncher
             {
                 Log("");
                 Log(Loc.T("--- Проверка дампа CASC ---", "--- CASC Verification Dump ---"));
-                _cascSummaryLabel.Text = Loc.T("CASC: выполняется полная проверка...", "CASC: running full verification...");
+                string msg = Loc.T("CASC: выполняется полная проверка...", "CASC: running full verification...");
+                _cascSummaryLabel.Text = msg;
                 _cascSummaryLabel.ForeColor = Theme.TextMuted;
+                _cascOverviewLabel.Text = msg;
+                _cascOverviewLabel.ForeColor = Theme.TextMuted;
             }
 
             ThreadPool.QueueUserWorkItem(delegate
@@ -1344,10 +1821,7 @@ namespace SpeedModLauncher
                 {
                 }
 
-                if (IsDisposed)
-                {
-                    return;
-                }
+                if (IsDisposed) return;
 
                 try
                 {
@@ -1357,23 +1831,17 @@ namespace SpeedModLauncher
                         {
                             return;
                         }
-
                         if (fullStatus != null)
                         {
                             _lastStatus = fullStatus;
                             _cascReport = fullStatus.Casc;
                         }
                         _onlineInfo = online;
-
-                        if (verboseLog && _cascReport != null)
-                        {
-                            WriteCascDumpToLog(_cascReport, _onlineInfo);
-                        }
+                        if (verboseLog && _cascReport != null) WriteCascDumpToLog(_cascReport, _onlineInfo);
 
                         UpdateCascBanner();
                         if (_lastStatus != null)
                         {
-                            // Re-evaluate StaleBackup / Ready if CASC discovered a mismatch.
                             if (!_lastStatus.GameRunning && _lastStatus.StaleBackup && !_lastStatus.Patched)
                             {
                                 SetStatusDisplay(Theme.Amber, Loc.T("Игра обновилась — мод слетел", "Game updated — re-install needed"),
@@ -1430,20 +1898,15 @@ namespace SpeedModLauncher
             }
         }
 
-        // ------------------------------------------------------------------ actions
+        // ------------------------------------------------------------------ install / restore / recover / launch
 
         private void DoInstall()
         {
-            if (!EnsureGameSelected() || _busy)
-            {
-                return;
-            }
-
+            if (!EnsureGameSelected() || _busy) return;
             string gamePath = _resolvedGame;
             bool applyUiAfter = _dirty && !File.Exists(InstallerCore.ConfigPathFor(gamePath));
             SetBusy(true);
-            _progressBar.Active = true;
-            _progressBar.Value = 25;
+            SetGlobalProgress(true, 25);
             Log("");
             Log(Loc.T("--- Установка ---", "--- Install ---"));
 
@@ -1451,20 +1914,12 @@ namespace SpeedModLauncher
             {
                 OpResult result = null;
                 Exception error = null;
-                try
-                {
-                    result = InstallerCore.Install(gamePath, false, LogAsync);
-                }
-                catch (Exception ex)
-                {
-                    error = ex;
-                }
+                try { result = InstallerCore.Install(gamePath, false, LogAsync); }
+                catch (Exception ex) { error = ex; }
 
                 CompleteAsyncOp(delegate
                 {
-                    _progressBar.Active = false;
-                    _progressBar.Value = 0;
-
+                    SetGlobalProgress(false, 0);
                     if (error != null)
                     {
                         HandleOperationException(Loc.T("Установка не выполнена", "Install Failed"), error);
@@ -1483,10 +1938,7 @@ namespace SpeedModLauncher
                                 Loc.T("Требуется чистый файл игры", "Clean Game File Required"),
                                 MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                             RefreshFastState();
-                            if (ask == DialogResult.Yes)
-                            {
-                                DoRecoverFromCasc();
-                            }
+                            if (ask == DialogResult.Yes) DoRecoverFromCasc();
                             return;
                         }
                         MessageBox.Show(this, result.Message, Loc.T("Установка не выполнена", "Install Failed"),
@@ -1495,12 +1947,8 @@ namespace SpeedModLauncher
                     else
                     {
                         Log(Loc.T("Готово. Мод установлен.", "Done. Mod installed."));
-                        if (applyUiAfter)
-                        {
-                            SaveSettings(true);
-                        }
+                        if (applyUiAfter) SaveSettings(true);
                     }
-
                     RefreshAllWithCasc();
                 });
             });
@@ -1508,24 +1956,16 @@ namespace SpeedModLauncher
 
         private void DoRestore()
         {
-            if (!EnsureGameSelected() || _busy)
-            {
-                return;
-            }
-
+            if (!EnsureGameSelected() || _busy) return;
             DialogResult confirm = MessageBox.Show(this,
                 Loc.T("Вернуть оригинальный Assembly-CSharp.dll и убрать SpeedMod?",
                       "Restore original Assembly-CSharp.dll and remove SpeedMod?"),
                 "SpeedMod", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (confirm != DialogResult.Yes)
-            {
-                return;
-            }
+            if (confirm != DialogResult.Yes) return;
 
             string gamePath = _resolvedGame;
             SetBusy(true);
-            _progressBar.Active = true;
-            _progressBar.Value = 40;
+            SetGlobalProgress(true, 40);
             Log("");
             Log(Loc.T("--- Откат ---", "--- Restore Original ---"));
 
@@ -1533,35 +1973,20 @@ namespace SpeedModLauncher
             {
                 OpResult result = null;
                 Exception error = null;
-                try
-                {
-                    result = InstallerCore.Restore(gamePath, LogAsync);
-                }
-                catch (Exception ex)
-                {
-                    error = ex;
-                }
+                try { result = InstallerCore.Restore(gamePath, LogAsync); }
+                catch (Exception ex) { error = ex; }
 
                 CompleteAsyncOp(delegate
                 {
-                    _progressBar.Active = false;
-                    _progressBar.Value = 0;
-
-                    if (error != null)
-                    {
-                        HandleOperationException(Loc.T("Откат не выполнен", "Restore Failed"), error);
-                    }
+                    SetGlobalProgress(false, 0);
+                    if (error != null) HandleOperationException(Loc.T("Откат не выполнен", "Restore Failed"), error);
                     else if (!result.Success)
                     {
                         Log(Loc.T("ОШИБКА: ", "ERROR: ") + result.Message);
                         MessageBox.Show(this, result.Message, Loc.T("Откат не выполнен", "Restore Failed"),
                             MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }
-                    else
-                    {
-                        Log(result.Message);
-                    }
-
+                    else Log(result.Message);
                     RefreshAllWithCasc();
                 });
             });
@@ -1569,11 +1994,7 @@ namespace SpeedModLauncher
 
         private void DoRecoverFromCasc()
         {
-            if (!EnsureGameSelected() || _busy)
-            {
-                return;
-            }
-
+            if (!EnsureGameSelected() || _busy) return;
             if (InstallerCore.IsGameRunning())
             {
                 MessageBox.Show(this, Loc.T("Сначала закройте Hearthstone.", "Close Hearthstone first."), "SpeedMod",
@@ -1585,15 +2006,11 @@ namespace SpeedModLauncher
                 Loc.T("Проверить и восстановить оригинальный Assembly-CSharp.dll из CASC (при необходимости скачать с серверов Blizzard CDN)?\n\nПосле восстановления вы сможете сразу нажать «Установить».",
                       "Verify and recover vanilla Assembly-CSharp.dll from CASC (downloading from Blizzard CDN if needed)?\n\nAfter recovery you can click \"Install\" right away."),
                 Loc.T("Восстановление из CASC", "CASC Recovery"), MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (confirm != DialogResult.Yes)
-            {
-                return;
-            }
+            if (confirm != DialogResult.Yes) return;
 
             string gamePath = _resolvedGame;
             SetBusy(true);
-            _progressBar.Active = true;
-            _progressBar.Value = 2;
+            SetGlobalProgress(true, 2);
             Log("");
             Log(Loc.T("--- Восстановление из CASC ---", "--- CASC Recovery ---"));
 
@@ -1605,32 +2022,16 @@ namespace SpeedModLauncher
                 {
                     result = CascTools.RecoverVanillaAssembly(gamePath, LogAsync, delegate(int pct)
                     {
-                        try
-                        {
-                            if (!IsDisposed)
-                            {
-                                BeginInvoke(new Action(delegate { _progressBar.Value = pct; }));
-                            }
-                        }
-                        catch
-                        {
-                        }
+                        try { if (!IsDisposed) BeginInvoke(new Action(delegate { SetGlobalProgressValue(pct); })); }
+                        catch { }
                     });
                 }
-                catch (Exception ex)
-                {
-                    error = ex;
-                }
+                catch (Exception ex) { error = ex; }
 
                 CompleteAsyncOp(delegate
                 {
-                    _progressBar.Active = false;
-                    _progressBar.Value = 0;
-
-                    if (error != null)
-                    {
-                        HandleOperationException(Loc.T("Ошибка восстановления из CASC", "CASC Recovery Error"), error);
-                    }
+                    SetGlobalProgress(false, 0);
+                    if (error != null) HandleOperationException(Loc.T("Ошибка восстановления из CASC", "CASC Recovery Error"), error);
                     else if (!result.Success)
                     {
                         Log(Loc.T("ОШИБКА: ", "ERROR: ") + result.Message);
@@ -1643,7 +2044,6 @@ namespace SpeedModLauncher
                         MessageBox.Show(this, result.Message, Loc.T("Восстановление из CASC", "CASC Recovery"),
                             MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
-
                     RefreshAllWithCasc();
                 });
             });
@@ -1651,21 +2051,11 @@ namespace SpeedModLauncher
 
         private void DoLaunch()
         {
-            if (!EnsureGameSelected() || _busy)
-            {
-                return;
-            }
-
+            if (!EnsureGameSelected() || _busy) return;
             string cfgPath = InstallerCore.ConfigPathFor(_resolvedGame);
             bool hadConfig = File.Exists(cfgPath);
             bool hadDirty = _dirty;
-            if (hadDirty && hadConfig)
-            {
-                if (!SaveSettings(true))
-                {
-                    return;
-                }
-            }
+            if (hadDirty && hadConfig && !SaveSettings(true)) return;
 
             InstallStatus status = InstallerCore.GetStatus(_resolvedGame, false);
             if (status.GameRunning)
@@ -1679,8 +2069,7 @@ namespace SpeedModLauncher
             {
                 string gamePath = _resolvedGame;
                 SetBusy(true);
-                _progressBar.Active = true;
-                _progressBar.Value = 30;
+                SetGlobalProgress(true, 30);
                 Log("");
                 Log(Loc.T("--- Подготовка к запуску ---", "--- Preparing Launch ---"));
 
@@ -1688,27 +2077,18 @@ namespace SpeedModLauncher
                 {
                     OpResult result = null;
                     Exception error = null;
-                    try
-                    {
-                        result = InstallerCore.Install(gamePath, false, LogAsync);
-                    }
-                    catch (Exception ex)
-                    {
-                        error = ex;
-                    }
+                    try { result = InstallerCore.Install(gamePath, false, LogAsync); }
+                    catch (Exception ex) { error = ex; }
 
                     CompleteAsyncOp(delegate
                     {
-                        _progressBar.Active = false;
-                        _progressBar.Value = 0;
-
+                        SetGlobalProgress(false, 0);
                         if (error != null)
                         {
                             HandleOperationException(Loc.T("Не удалось подготовить мод", "Failed to Prepare Mod"), error);
                             RefreshFastState();
                             return;
                         }
-
                         if (!result.Success)
                         {
                             Log(Loc.T("НЕ УДАЛОСЬ ПОДГОТОВИТЬ МОД: ", "FAILED TO PREPARE MOD: ") + result.Message);
@@ -1716,16 +2096,12 @@ namespace SpeedModLauncher
                                 result.Message + Loc.T("\n\nЗапустить Hearthstone без мода?", "\n\nLaunch Hearthstone without the mod?"),
                                 "SpeedMod", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                             RefreshFastState();
-                            if (choice != DialogResult.Yes)
-                            {
-                                return;
-                            }
+                            if (choice != DialogResult.Yes) return;
                         }
                         else if (hadDirty && !hadConfig)
                         {
                             SaveSettings(true);
                         }
-
                         LaunchProcessAndMaybeClose();
                     });
                 });
@@ -1743,14 +2119,8 @@ namespace SpeedModLauncher
                 InstallerCore.LaunchGame(_resolvedGame);
                 Log(Loc.T("Игра запущена.", "Game launched."));
 
-                if (_closeOnLaunchToggle.Checked)
-                {
-                    BeginInvoke(new Action(delegate { Close(); }));
-                }
-                else
-                {
-                    RefreshFastState();
-                }
+                if (_closeOnLaunchToggle.Checked) BeginInvoke(new Action(delegate { Close(); }));
+                else RefreshFastState();
             }
             catch (Exception ex)
             {
@@ -1769,13 +2139,9 @@ namespace SpeedModLauncher
                     Loc.T("Нет прав на запись в папку игры (обычно из-за Program Files).\n\nПерезапустить SpeedModLauncher от имени администратора?",
                           "Write access to the game folder was denied (usually Program Files).\n\nRestart SpeedModLauncher as Administrator?"),
                     title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (res == DialogResult.Yes)
-                {
-                    TryRestartElevated();
-                }
+                if (res == DialogResult.Yes) TryRestartElevated();
                 return;
             }
-
             MessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
@@ -1802,7 +2168,6 @@ namespace SpeedModLauncher
             {
                 return true;
             }
-
             MessageBox.Show(this,
                 Loc.T("Сначала укажите папку игры кнопкой «Обзор…».",
                       "First select the game folder using \"Browse…\"."),
@@ -1810,15 +2175,14 @@ namespace SpeedModLauncher
             return false;
         }
 
-        // ------------------------------------------------------------------ live mouse controls & settings
+        // ------------------------------------------------------------------ live controls & settings
 
         private void ApplyDefaults()
         {
             _loadingUi = true;
             try
             {
-                SpeedConfig defaults = new SpeedConfig();
-                ApplyConfigToUi(defaults);
+                ApplyConfigToUi(new SpeedConfig());
                 ClearDirty();
             }
             finally
@@ -1837,10 +2201,7 @@ namespace SpeedModLauncher
             _speedSlider.MaxValue = (float)maxDec;
             _speedSlider.SetValueSilent(cfg.Speed);
             UpdateSpeedReadoutStyle();
-            if (_speedSlider.Value > 1.01f)
-            {
-                _rememberedSpeed = _speedSlider.Value;
-            }
+            if (_speedSlider.Value > 1.01f) _rememberedSpeed = _speedSlider.Value;
 
             decimal step = (decimal)cfg.Step;
             if (step < _stepStepper.MinValue) step = _stepStepper.MinValue;
@@ -1850,6 +2211,14 @@ namespace SpeedModLauncher
             _showOverlayToggle.SetCheckedSilent(cfg.ShowOverlay);
             _showBgHelperToggle.SetCheckedSilent(cfg.ShowBgHelper);
             _showStatusToggle.SetCheckedSilent(cfg.ShowStatus);
+            _showOpponentMemoryToggle.SetCheckedSilent(cfg.ShowOpponentMemory);
+            _showPingOverlayToggle.SetCheckedSilent(cfg.ShowPingOverlay);
+            _lockOverlayToggle.SetCheckedSilent(cfg.LockOverlayPosition);
+
+            _scaleSlider.SetValueSilent(cfg.OverlayScale);
+            _scaleValueLabel.Text = Math.Round(_scaleSlider.Value * 100f).ToString("0", CultureInfo.InvariantCulture) + "%";
+            _opacitySlider.SetValueSilent(cfg.OverlayOpacity);
+            _opacityValueLabel.Text = Math.Round(_opacitySlider.Value * 100f).ToString("0", CultureInfo.InvariantCulture) + "%";
 
             SelectKey(_keyDown, cfg.KeySpeedDown);
             SelectKey(_keyUp, cfg.KeySpeedUp);
@@ -1861,27 +2230,35 @@ namespace SpeedModLauncher
 
         private void SliderChanged()
         {
-            if (_loadingUi)
-            {
-                return;
-            }
-
+            if (_loadingUi) return;
             UpdateSpeedReadoutStyle();
-            if (_speedSlider.Value > 1.01f)
-            {
-                _rememberedSpeed = _speedSlider.Value;
-            }
+            if (_speedSlider.Value > 1.01f) _rememberedSpeed = _speedSlider.Value;
             MarkDirty();
         }
 
         private void UpdateSpeedReadoutStyle()
         {
             float v = _speedSlider.Value;
-            _speedReadout.Text = "x" + FormatSpeed(v);
+            string txt = "x" + FormatSpeed(v);
             bool boosted = v > 1.01f;
+
+            _speedReadout.Text = txt;
             _speedReadout.ForeColor = boosted ? Theme.GoldBright : Theme.TextMuted;
             _speedReadout.BorderColor = boosted ? Theme.GoldBorder : Theme.InputBorder;
-            _speedReadout.FillColor = boosted ? Color.FromArgb(30, 26, 20) : Theme.InputBg;
+            _speedReadout.FillColor = boosted ? Color.FromArgb(46, 36, 18) : Theme.InputBg;
+
+            _headerSpeedBadge.Text = txt;
+            _headerSpeedBadge.ForeColor = boosted ? Theme.GoldBright : Theme.TextMuted;
+            _headerSpeedBadge.BorderColor = boosted ? Theme.GoldBorder : Theme.InputBorder;
+            _headerSpeedBadge.FillColor = boosted ? Theme.GoldBg : Theme.InputBg;
+
+            float maxVal = (float)_maxStepper.Value;
+            for (int i = 0; i < _presetButtons.Length; i++)
+            {
+                float pv = PresetValues[i] < 0f ? maxVal : Math.Min(maxVal, PresetValues[i]);
+                bool isMatch = Math.Abs(v - pv) < 0.05f && (PresetValues[i] >= 0f || v >= maxVal - 0.05f);
+                _presetButtons[i].Style = isMatch ? ButtonStyle.GoldAccent : ButtonStyle.Subtle;
+            }
         }
 
         private void AdjustSpeedBy(float delta)
@@ -1895,10 +2272,7 @@ namespace SpeedModLauncher
 
         private void SetSpeedDirect(float value)
         {
-            if (_speedSlider.Value > 1.01f)
-            {
-                _rememberedSpeed = _speedSlider.Value;
-            }
+            if (_speedSlider.Value > 1.01f) _rememberedSpeed = _speedSlider.Value;
             _speedSlider.Value = value;
             ApplyQuickControlChange();
         }
@@ -1919,34 +2293,44 @@ namespace SpeedModLauncher
 
         private void ApplyQuickControlChange()
         {
-            if (_loadingUi)
-            {
-                return;
-            }
-
-            if (string.IsNullOrEmpty(_resolvedGame) || !InstallerCore.LooksLikeHearthstone(_resolvedGame))
-            {
-                return;
-            }
-
+            if (_loadingUi) return;
+            if (string.IsNullOrEmpty(_resolvedGame) || !InstallerCore.LooksLikeHearthstone(_resolvedGame)) return;
             string cfgPath = InstallerCore.ConfigPathFor(_resolvedGame);
-            if (File.Exists(cfgPath))
+            if (File.Exists(cfgPath)) SaveSettings(true);
+            else MarkDirty();
+        }
+
+        private void DoResetOverlayPositions()
+        {
+            SpeedConfig defaults = new SpeedConfig();
+            if (!string.IsNullOrEmpty(_resolvedGame) && File.Exists(InstallerCore.ConfigPathFor(_resolvedGame)))
             {
-                SaveSettings(true);
+                try
+                {
+                    SpeedConfig cfg = InstallerCore.LoadConfig(_resolvedGame);
+                    cfg.OverlayX = defaults.OverlayX;
+                    cfg.OverlayY = defaults.OverlayY;
+                    cfg.BgPanelX = defaults.BgPanelX;
+                    cfg.BgPanelY = defaults.BgPanelY;
+                    InstallerCore.SaveConfig(_resolvedGame, cfg);
+                    _config = cfg;
+                    _lastConfigStamp = File.GetLastWriteTimeUtc(InstallerCore.ConfigPathFor(_resolvedGame));
+                }
+                catch (Exception ex)
+                {
+                    HandleOperationException(Loc.T("Ошибка сброса позиций", "Failed to Reset Positions"), ex);
+                    return;
+                }
             }
-            else
-            {
-                MarkDirty();
-            }
+            Log(Loc.T("Позиции плашки скорости и окна БГ сброшены на стандартные.", "Overlay & BG panel positions reset to defaults."));
+            MessageBox.Show(this,
+                Loc.T("Позиции оверлеев возвращены на стандартные места экрана.", "Overlay positions have been reset to defaults."),
+                "SpeedMod", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void DoLauncherReconnect()
         {
-            if (!EnsureGameSelected())
-            {
-                return;
-            }
-
+            if (!EnsureGameSelected()) return;
             if (!InstallerCore.IsGameRunning())
             {
                 MessageBox.Show(this, Loc.T("Hearthstone сейчас не запущен.", "Hearthstone is not running right now."), "SpeedMod",
@@ -1981,11 +2365,7 @@ namespace SpeedModLauncher
 
         private void LoadSettings()
         {
-            if (string.IsNullOrEmpty(_resolvedGame))
-            {
-                return;
-            }
-
+            if (string.IsNullOrEmpty(_resolvedGame)) return;
             _loadingUi = true;
             try
             {
@@ -2017,19 +2397,14 @@ namespace SpeedModLauncher
 
         private bool SaveSettings(bool silent)
         {
-            if (!EnsureGameSelected())
-            {
-                return false;
-            }
-
+            if (!EnsureGameSelected()) return false;
             InstallStatus status = InstallerCore.GetStatus(_resolvedGame, false);
             if (!status.ConfigExists)
             {
                 if (!silent)
                 {
                     MessageBox.Show(this,
-                        Loc.T("Конфиг ещё не создан. Сначала установите мод.",
-                              "Config does not exist yet. Install the mod first."),
+                        Loc.T("Конфиг ещё не создан. Сначала установите мод.", "Config does not exist yet. Install the mod first."),
                         "SpeedMod", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 return false;
@@ -2060,6 +2435,11 @@ namespace SpeedModLauncher
                 config.ShowStatus = _showStatusToggle.Checked;
                 config.ShowOverlay = _showOverlayToggle.Checked;
                 config.ShowBgHelper = _showBgHelperToggle.Checked;
+                config.ShowOpponentMemory = _showOpponentMemoryToggle.Checked;
+                config.ShowPingOverlay = _showPingOverlayToggle.Checked;
+                config.LockOverlayPosition = _lockOverlayToggle.Checked;
+                config.OverlayScale = _scaleSlider.Value;
+                config.OverlayOpacity = _opacitySlider.Value;
                 config.Language = Loc.Setting;
                 config.KeySpeedDown = kDown;
                 config.KeySpeedUp = kUp;
@@ -2088,7 +2468,6 @@ namespace SpeedModLauncher
                     _saveFlashTimer.Stop();
                     _saveFlashTimer.Start();
                 }
-
                 return true;
             }
             catch (Exception ex)
@@ -2104,14 +2483,8 @@ namespace SpeedModLauncher
             for (int i = 0; i < keys.Length; i++)
             {
                 string k = keys[i];
-                if (string.IsNullOrEmpty(k) || string.Equals(k, "None", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-                if (!seen.Add(k))
-                {
-                    return true;
-                }
+                if (string.IsNullOrEmpty(k) || string.Equals(k, "None", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!seen.Add(k)) return true;
             }
             return false;
         }
@@ -2138,17 +2511,13 @@ namespace SpeedModLauncher
 
         private void MarkDirty()
         {
-            if (_loadingUi)
-            {
-                return;
-            }
-
+            if (_loadingUi) return;
             _dirty = true;
             _saveFlashTimer.Stop();
             _saveSettingsButton.Text = Loc.T("Сохранить настройки *", "Save Settings *");
             _saveSettingsButton.Style = ButtonStyle.GoldAccent;
             _settingsHint.Text = Loc.T(
-                "Есть несохранённые изменения (применятся после сохранения или запуска игры).",
+                "Есть несохранённые изменения (применятся после сохранения или запуска).",
                 "Unsaved changes (will apply on Save or Launch).");
             _settingsHint.ForeColor = Theme.Amber;
         }
@@ -2169,7 +2538,235 @@ namespace SpeedModLauncher
             return speed.ToString("0.##", CultureInfo.InvariantCulture);
         }
 
-        // ------------------------------------------------------------------ diagnostics & helpers
+        // ------------------------------------------------------------------ embedded BG browser (Page 2)
+
+        private void SelectEmbeddedBgTab(int tab)
+        {
+            _bgActiveTab = tab;
+            for (int i = 0; i < _bgTabButtons.Length; i++)
+            {
+                _bgTabButtons[i].Style = (i == _bgActiveTab) ? ButtonStyle.PrimaryBlue : ButtonStyle.Subtle;
+            }
+            PopulateEmbeddedBgList();
+        }
+
+        private void RebuildEmbeddedCardIndex()
+        {
+            _bgCardNameByDbf.Clear();
+            if (_bgDb == null) return;
+            for (int i = 0; i < _bgDb.CardRefs.Count; i++)
+            {
+                BgCardRef r = _bgDb.CardRefs[i];
+                if (r.DbfId > 0 && !string.IsNullOrEmpty(r.NameRu)) _bgCardNameByDbf[r.DbfId] = r.NameRu;
+            }
+        }
+
+        private static bool EmbeddedMatches(string query, params string[] fields)
+        {
+            if (string.IsNullOrEmpty(query)) return true;
+            for (int i = 0; i < fields.Length; i++)
+            {
+                if (!string.IsNullOrEmpty(fields[i]) && fields[i].ToLowerInvariant().IndexOf(query, StringComparison.Ordinal) >= 0) return true;
+            }
+            return false;
+        }
+
+        private void PopulateEmbeddedBgList()
+        {
+            _bgFilteredItems.Clear();
+            _bgListBox.BeginUpdate();
+            _bgListBox.Items.Clear();
+
+            string query = (_bgSearchHost.InnerBox.Text ?? string.Empty).Trim().ToLowerInvariant();
+            if (_bgDb == null && _bgActiveTab != 4)
+            {
+                _bgListCard.Title = Loc.T("Список", "List");
+                _bgListBox.EndUpdate();
+                RenderEmbeddedBgDetail();
+                return;
+            }
+
+            if (_bgActiveTab == 0)
+            {
+                _bgListCard.Title = Loc.T("Мета-компы", "Meta Comps");
+                for (int i = 0; i < _bgDb.Comps.Count; i++)
+                {
+                    BgCompEntry c = _bgDb.Comps[i];
+                    string tribe = c.PrimaryTribe > 0 ? BgDataCore.GetRaceNameRu(c.PrimaryTribe) : "";
+                    if (EmbeddedMatches(query, c.Name, tribe, c.Summary))
+                    {
+                        _bgFilteredItems.Add(c);
+                        _bgListBox.Items.Add("[T" + c.Tier + "] " + c.Name +
+                            (c.AvgPlacement > 0f ? (" (" + c.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture) + ")") : ""));
+                    }
+                }
+            }
+            else if (_bgActiveTab == 1)
+            {
+                _bgListCard.Title = Loc.T("Хрономальная таверна", "Timewarped Tavern");
+                for (int i = 0; i < _bgDb.Timewarped.Count; i++)
+                {
+                    BgTimewarpEntry tw = _bgDb.Timewarped[i];
+                    if (EmbeddedMatches(query, tw.NameRu, tw.TextRu, BgDataCore.FormatWarpTier(tw)))
+                    {
+                        _bgFilteredItems.Add(tw);
+                        string prefix = string.Equals(tw.WarpTier, "Minor", StringComparison.OrdinalIgnoreCase) ? Loc.T("Х6", "T6") : Loc.T("Х9", "T9");
+                        _bgListBox.Items.Add("[" + prefix + "·" + tw.Cost + "] " + tw.NameRu);
+                    }
+                }
+            }
+            else if (_bgActiveTab == 2)
+            {
+                _bgListCard.Title = Loc.T("Уникальные и S15", "Unique & S15");
+                for (int i = 0; i < _bgDb.UniqueCards.Count; i++)
+                {
+                    BgUniqueCardEntry u = _bgDb.UniqueCards[i];
+                    string k = u.Kind == "S15" ? "S15" : (u.Kind == "T7" ? "T7" : (u.Kind == "Buddy" ? Loc.T("Комп.", "Buddy") : (u.Kind == "Prize" ? Loc.T("Приз", "Prize") : Loc.T("Квест", "Quest"))));
+                    if (EmbeddedMatches(query, u.NameRu, k, u.OwnerHeroNameRu, u.TextRu))
+                    {
+                        _bgFilteredItems.Add(u);
+                        _bgListBox.Items.Add("[" + k + "] " + u.NameRu);
+                    }
+                }
+            }
+            else if (_bgActiveTab == 3)
+            {
+                _bgListCard.Title = Loc.T("Герои", "Heroes");
+                for (int i = 0; i < _bgDb.Heroes.Count; i++)
+                {
+                    BgHeroEntry h = _bgDb.Heroes[i];
+                    if (EmbeddedMatches(query, h.NameRu, h.Tier, h.CurveName, h.Tip))
+                    {
+                        _bgFilteredItems.Add(h);
+                        _bgListBox.Items.Add("[" + h.Tier + "] " + h.NameRu +
+                            (h.AvgPlacement > 0f ? (" (" + h.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture) + ")") : ""));
+                    }
+                }
+            }
+            else
+            {
+                _bgListCard.Title = Loc.T("История матчей", "Match History");
+                if (_bgHistory == null && !string.IsNullOrEmpty(_resolvedGame)) _bgHistory = BgDataCore.LoadHistory(_resolvedGame);
+                List<BgMatchRecord> matches = _bgHistory != null ? _bgHistory.Matches : new List<BgMatchRecord>();
+                for (int i = 0; i < matches.Count; i++)
+                {
+                    BgMatchRecord m = matches[i];
+                    if (EmbeddedMatches(query, m.HeroName, m.DateUtc))
+                    {
+                        _bgFilteredItems.Add(m);
+                        _bgListBox.Items.Add((m.Placement > 0 ? ("#" + m.Placement + " ") : "") + m.HeroName + " · " + m.Turns + Loc.T(" х.", "t"));
+                    }
+                }
+            }
+
+            if (_bgListBox.Items.Count > 0) _bgListBox.SelectedIndex = 0;
+            _bgListBox.EndUpdate();
+            _bgListCard.Invalidate();
+            RenderEmbeddedBgDetail();
+        }
+
+        private void DrawEmbeddedBgListItem(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= _bgListBox.Items.Count) return;
+            bool sel = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+            using (SolidBrush br = new SolidBrush(sel ? Theme.Teal : Theme.InputBg))
+            {
+                e.Graphics.FillRectangle(br, e.Bounds);
+            }
+            Rectangle r = new Rectangle(e.Bounds.X + 8, e.Bounds.Y, Math.Max(10, e.Bounds.Width - 12), e.Bounds.Height);
+            TextRenderer.DrawText(e.Graphics, _bgListBox.Items[e.Index].ToString(), Font, r,
+                sel ? Color.FromArgb(14, 20, 19) : Theme.TextPrimary,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        private void RenderEmbeddedBgDetail()
+        {
+            int idx = _bgListBox.SelectedIndex;
+            if (idx < 0 || idx >= _bgFilteredItems.Count)
+            {
+                _bgDetailTitle.Text = Loc.T("Ничего не выбрано", "Nothing selected");
+                _bgDetailSub.Text = string.Empty;
+                _bgDetailBodyHost.InnerBox.Text = string.Empty;
+                return;
+            }
+
+            object obj = _bgFilteredItems[idx];
+            StringBuilder sb = new StringBuilder();
+
+            if (obj is BgCompEntry)
+            {
+                BgCompEntry c = (BgCompEntry)obj;
+                _bgDetailTitle.Text = "[" + Loc.T("Тир ", "Tier ") + c.Tier + "] " + c.Name;
+                _bgDetailSub.Text = (c.PrimaryTribe > 0 ? (Loc.T("Раса: ", "Tribe: ") + BgDataCore.GetRaceNameRu(c.PrimaryTribe)) : Loc.T("Гибрид", "Menagerie")) +
+                    (c.AvgPlacement > 0f ? (Loc.T(" · Среднее место: ", " · Avg Place: ") + c.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture)) : "");
+                sb.AppendLine(Loc.T("Ключевые карты (Core):", "Core Cards:"));
+                AppendCardNames(sb, c.CoreDbfIds);
+                if (!string.IsNullOrEmpty(c.Summary)) { sb.AppendLine(); sb.AppendLine(Loc.T("Суть: ", "Summary: ") + c.Summary); }
+                if (!string.IsNullOrEmpty(c.HowToPlay)) { sb.AppendLine(); sb.AppendLine(Loc.T("Как играть: ", "How to play: ") + c.HowToPlay); }
+            }
+            else if (obj is BgTimewarpEntry)
+            {
+                BgTimewarpEntry tw = (BgTimewarpEntry)obj;
+                _bgDetailTitle.Text = tw.NameRu;
+                _bgDetailSub.Text = BgDataCore.FormatWarpTier(tw) + " · " + tw.Cost + Loc.T(" Хронума", " Chronum") +
+                    (tw.AvgPlacement > 0f ? (Loc.T(" · Ср. место: ", " · Avg: ") + tw.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture)) : "");
+                sb.AppendLine(tw.TextRu);
+            }
+            else if (obj is BgUniqueCardEntry)
+            {
+                BgUniqueCardEntry u = (BgUniqueCardEntry)obj;
+                _bgDetailTitle.Text = u.NameRu;
+                _bgDetailSub.Text = u.Kind + (u.Tier > 0 ? (" · T" + u.Tier) : "") + ((u.Atk > 0 || u.Hp > 0) ? (" · " + u.Atk + "/" + u.Hp) : "");
+                sb.AppendLine(u.TextRu);
+            }
+            else if (obj is BgHeroEntry)
+            {
+                BgHeroEntry h = (BgHeroEntry)obj;
+                _bgDetailTitle.Text = "[" + Loc.T("Тир ", "Tier ") + h.Tier + "] " + h.NameRu;
+                _bgDetailSub.Text = (h.AvgPlacement > 0f ? (Loc.T("Ср. место: ", "Avg: ") + h.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture)) : "") +
+                    Loc.T(" · Броня: ", " · Armor: ") + h.Armor;
+                if (!string.IsNullOrEmpty(h.CurveName)) { sb.AppendLine(Loc.T("Кривая: ", "Curve: ") + h.CurveName); sb.AppendLine(); }
+                if (!string.IsNullOrEmpty(h.Tip)) sb.AppendLine(h.Tip);
+            }
+            else if (obj is BgMatchRecord)
+            {
+                BgMatchRecord m = (BgMatchRecord)obj;
+                _bgDetailTitle.Text = (m.Placement > 0 ? (Loc.T("Место #", "Place #") + m.Placement + " · ") : "") + m.HeroName;
+                _bgDetailSub.Text = m.DateUtc + Loc.T(" · Ходов: ", " · Turns: ") + m.Turns;
+                if (m.FinalBoard != null)
+                {
+                    for (int i = 0; i < m.FinalBoard.Count; i++) sb.AppendLine("  • " + m.FinalBoard[i]);
+                }
+            }
+            _bgDetailBodyHost.InnerBox.Text = sb.ToString();
+        }
+
+        private void AppendCardNames(StringBuilder sb, List<int> dbfs)
+        {
+            if (dbfs == null || dbfs.Count == 0) { sb.AppendLine("  —"); return; }
+            for (int i = 0; i < dbfs.Count; i++)
+            {
+                string name;
+                if (!_bgCardNameByDbf.TryGetValue(dbfs[i], out name)) name = "#" + dbfs[i].ToString(CultureInfo.InvariantCulture);
+                sb.AppendLine("  • " + name);
+            }
+        }
+
+        // ------------------------------------------------------------------ diagnostics & progress helpers
+
+        private void SetGlobalProgress(bool active, int value)
+        {
+            _progressBar.Active = active;
+            _progressBar.Value = value;
+            _overviewProgress.Active = active;
+            _overviewProgress.Value = value;
+        }
+
+        private void SetGlobalProgressValue(int value)
+        {
+            _progressBar.Value = value;
+            _overviewProgress.Value = value;
+        }
 
         private void LoadPlayerLog()
         {
@@ -2189,20 +2786,13 @@ namespace SpeedModLauncher
                 Log(Loc.T("Записей [SpeedMod] в Player.log пока нет.", "No [SpeedMod] entries in Player.log yet."));
                 return;
             }
-
-            for (int i = 0; i < lines.Length; i++)
-            {
-                Log(lines[i]);
-            }
+            for (int i = 0; i < lines.Length; i++) Log(lines[i]);
         }
 
         private void CopyLog()
         {
             string text = _logHost.InnerBox.Text;
-            if (!string.IsNullOrEmpty(text))
-            {
-                Clipboard.SetText(text);
-            }
+            if (!string.IsNullOrEmpty(text)) Clipboard.SetText(text);
         }
 
         private void SetBusy(bool busy)
@@ -2214,36 +2804,16 @@ namespace SpeedModLauncher
 
         private void CompleteAsyncOp(Action onUi)
         {
-            if (IsDisposed)
-            {
-                return;
-            }
-            try
-            {
-                BeginInvoke(new Action(delegate
-                {
-                    SetBusy(false);
-                    onUi();
-                }));
-            }
-            catch
-            {
-            }
+            if (IsDisposed) return;
+            try { BeginInvoke(new Action(delegate { SetBusy(false); onUi(); })); }
+            catch { }
         }
 
         private void LogAsync(string message)
         {
-            if (IsDisposed)
-            {
-                return;
-            }
-            try
-            {
-                BeginInvoke(new Action(delegate { Log(message); }));
-            }
-            catch
-            {
-            }
+            if (IsDisposed) return;
+            try { BeginInvoke(new Action(delegate { Log(message); })); }
+            catch { }
         }
 
         private void Log(string message)
@@ -2253,36 +2823,43 @@ namespace SpeedModLauncher
                 _logHost.InnerBox.AppendText(Environment.NewLine);
                 return;
             }
-
             _logHost.InnerBox.AppendText(message + Environment.NewLine);
         }
 
-        // ------------------------------------------------------------------ Battlegrounds database & browser
+        // ------------------------------------------------------------------ BG Database & Updater
 
         private void RefreshBgDbBanner()
         {
             _bgDb = BgDataCore.LoadDatabase(_resolvedGame);
+            if (!string.IsNullOrEmpty(_resolvedGame)) _bgHistory = BgDataCore.LoadHistory(_resolvedGame);
+            RebuildEmbeddedCardIndex();
+
             if (_bgDb == null)
             {
-                _bgSummaryLabel.Text = Loc.T("База БГ: не загружена (нажмите «Обновить базу БГ»)", "BG Database: not loaded (click \"Update BG DB\")");
+                string emptyMsg = Loc.T("База БГ: не загружена (нажмите «Обновить базу БГ»)", "BG Database: not loaded (click \"Update BG DB\")");
+                _bgSummaryLabel.Text = emptyMsg;
                 _bgSummaryLabel.ForeColor = Theme.Amber;
-                return;
+                _bgOverviewLabel.Text = emptyMsg;
+                _bgOverviewLabel.ForeColor = Theme.Amber;
+            }
+            else
+            {
+                string summary = string.Format(CultureInfo.InvariantCulture,
+                    Loc.T("База БГ: {0} компов · {1} карт Хрономалии · {2} уник. · {3} героев",
+                          "BG Database: {0} comps · {1} Timewarped · {2} unique · {3} heroes"),
+                    _bgDb.Comps.Count, _bgDb.Timewarped.Count, _bgDb.UniqueCards.Count, _bgDb.Heroes.Count);
+                _bgSummaryLabel.Text = summary;
+                _bgSummaryLabel.ForeColor = Theme.Green;
+                _bgOverviewLabel.Text = summary;
+                _bgOverviewLabel.ForeColor = Theme.Green;
             }
 
-            _bgSummaryLabel.Text = string.Format(CultureInfo.InvariantCulture,
-                Loc.T("База БГ: {0} компов · {1} карт Хрономалии · {2} уник. · {3} героев",
-                      "BG Database: {0} comps · {1} Timewarped · {2} unique · {3} heroes"),
-                _bgDb.Comps.Count, _bgDb.Timewarped.Count, _bgDb.UniqueCards.Count, _bgDb.Heroes.Count);
-            _bgSummaryLabel.ForeColor = Theme.Green;
+            if (_activePage == 2) PopulateEmbeddedBgList();
         }
 
         private void OpenBgBrowser()
         {
-            if (_bgDb == null)
-            {
-                _bgDb = BgDataCore.LoadDatabase(_resolvedGame);
-            }
-
+            if (_bgDb == null) _bgDb = BgDataCore.LoadDatabase(_resolvedGame);
             using (BgBrowserForm dlg = new BgBrowserForm(_resolvedGame, Icon, _bgDb, delegate(BgDatabase updated)
             {
                 _bgDb = updated;
@@ -2295,20 +2872,20 @@ namespace SpeedModLauncher
 
         private void DoUpdateBgDatabase(bool silent)
         {
-            if (_bgUpdating)
-            {
-                return;
-            }
-
+            if (_bgUpdating) return;
             _bgUpdating = true;
             UpdateActionStates(_lastStatus);
-            _bgSummaryLabel.Text = Loc.T("База БГ: обновление из публичных источников...", "BG Database: updating from public sources...");
+            string updatingMsg = Loc.T("База БГ: обновление из публичных источников...", "BG Database: updating from public sources...");
+            _bgSummaryLabel.Text = updatingMsg;
             _bgSummaryLabel.ForeColor = Theme.TextMuted;
+            _bgOverviewLabel.Text = updatingMsg;
+            _bgOverviewLabel.ForeColor = Theme.TextMuted;
 
             if (!silent)
             {
-                _progressBar.Active = true;
-                _progressBar.Value = 5;
+                _bgProgressBar.Active = true;
+                _bgProgressBar.Value = 5;
+                SetGlobalProgress(true, 5);
                 Log("");
                 Log(Loc.T("--- Обновление базы Battlegrounds ---", "--- Updating Battlegrounds Database ---"));
             }
@@ -2321,7 +2898,15 @@ namespace SpeedModLauncher
                     delegate(int pct)
                     {
                         if (silent || IsDisposed) return;
-                        try { BeginInvoke(new Action(delegate { _progressBar.Value = pct; })); } catch { }
+                        try
+                        {
+                            BeginInvoke(new Action(delegate
+                            {
+                                _bgProgressBar.Value = pct;
+                                SetGlobalProgressValue(pct);
+                            }));
+                        }
+                        catch { }
                     });
 
                 BgDatabase loaded = res.Success ? BgDataCore.LoadDatabase(gamePath) : null;
@@ -2334,16 +2919,13 @@ namespace SpeedModLauncher
                         _bgUpdating = false;
                         if (!silent)
                         {
-                            _progressBar.Active = false;
-                            _progressBar.Value = 0;
+                            _bgProgressBar.Active = false;
+                            _bgProgressBar.Value = 0;
+                            SetGlobalProgress(false, 0);
                         }
-                        if (loaded != null)
-                        {
-                            _bgDb = loaded;
-                        }
+                        if (loaded != null) _bgDb = loaded;
                         RefreshBgDbBanner();
                         UpdateActionStates(_lastStatus);
-
                         if (!silent && !res.Success)
                         {
                             MessageBox.Show(this, res.Message, Loc.T("Ошибка обновления базы БГ", "BG Database Update Error"),
@@ -2355,21 +2937,14 @@ namespace SpeedModLauncher
             });
         }
 
-        // ------------------------------------------------------------------ GitHub Releases auto-updater
-
         private void StartBackgroundUpdateCheck(bool verbose)
         {
-            if (_checkingAppUpdate || _selfUpdating)
-            {
-                return;
-            }
-
+            if (_checkingAppUpdate || _selfUpdating) return;
             _checkingAppUpdate = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 UpdateCheckResult res = GitHubUpdater.CheckLatestRelease();
                 if (IsDisposed) return;
-
                 try
                 {
                     BeginInvoke(new Action(delegate
@@ -2403,11 +2978,7 @@ namespace SpeedModLauncher
 
         private void DoSelfUpdateFromGitHub()
         {
-            if (_pendingAppUpdate == null || !_pendingAppUpdate.UpdateAvailable || _busy || _selfUpdating)
-            {
-                return;
-            }
-
+            if (_pendingAppUpdate == null || !_pendingAppUpdate.UpdateAvailable || _busy || _selfUpdating) return;
             string notes = string.IsNullOrEmpty(_pendingAppUpdate.ReleaseNotes)
                 ? string.Empty
                 : ("\n\n" + (_pendingAppUpdate.ReleaseNotes.Length > 360
@@ -2419,25 +2990,18 @@ namespace SpeedModLauncher
                       "Download and install SpeedMod " + _pendingAppUpdate.TagName + " from GitHub?\nThe launcher will close and restart with the new version automatically." + notes),
                 Loc.T("Обновление SpeedMod", "Update SpeedMod"),
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (ask != DialogResult.Yes)
-            {
-                return;
-            }
+            if (ask != DialogResult.Yes) return;
 
             if (string.IsNullOrEmpty(_pendingAppUpdate.DownloadUrl))
             {
-                try
-                {
-                    Process.Start(_pendingAppUpdate.ReleaseUrl ?? GitHubUpdater.RepoHtmlUrl + "/releases");
-                }
+                try { Process.Start(_pendingAppUpdate.ReleaseUrl ?? GitHubUpdater.RepoHtmlUrl + "/releases"); }
                 catch { }
                 return;
             }
 
             _selfUpdating = true;
             SetBusy(true);
-            _progressBar.Active = true;
-            _progressBar.Value = 10;
+            SetGlobalProgress(true, 10);
             Log("");
             Log(Loc.T("--- Скачивание обновления SpeedMod " + _pendingAppUpdate.TagName + " ---",
                       "--- Downloading SpeedMod " + _pendingAppUpdate.TagName + " ---"));
@@ -2448,20 +3012,15 @@ namespace SpeedModLauncher
             {
                 OpResult res = GitHubUpdater.DownloadAndStartSelfUpdate(info, currentExe, delegate(int pct)
                 {
-                    try
-                    {
-                        if (!IsDisposed) BeginInvoke(new Action(delegate { _progressBar.Value = pct; }));
-                    }
+                    try { if (!IsDisposed) BeginInvoke(new Action(delegate { SetGlobalProgressValue(pct); })); }
                     catch { }
                 });
-
                 if (IsDisposed) return;
                 try
                 {
                     BeginInvoke(new Action(delegate
                     {
-                        _progressBar.Active = false;
-                        _progressBar.Value = 0;
+                        SetGlobalProgress(false, 0);
                         if (res.Success)
                         {
                             Log(res.Message);

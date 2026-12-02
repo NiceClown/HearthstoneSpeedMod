@@ -1,9 +1,13 @@
 ﻿using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 using UnityEngine;
+using Debug = UnityEngine.Debug;
 
 namespace SpeedMod
 {
@@ -23,6 +27,11 @@ namespace SpeedMod
         public bool ShowStatus = true;
         public bool ShowOverlay = true;
         public bool ShowBgHelper = true;
+        public bool LockOverlayPosition = false;
+        public float OverlayOpacity = 0.95f;
+        public float OverlayScale = 1.0f;
+        public bool ShowOpponentMemory = true;
+        public bool ShowPingOverlay = true;
         public string Language = "auto";
         public float OverlayX = 0.78f;
         public float OverlayY = 0.015f;
@@ -139,6 +148,14 @@ namespace SpeedMod
                         s_bgTrackErrorLogged = true;
                         Debug.LogWarning("[SpeedMod] BG tracker failed: " + ex.Message);
                     }
+                }
+
+                try
+                {
+                    NetworkPingTracker.Tick(s_settings.ShowPingOverlay);
+                }
+                catch
+                {
                 }
             }
         }
@@ -331,7 +348,7 @@ namespace SpeedMod
 
         private static void EnsureOverlay()
         {
-            if (s_settings == null || (!s_settings.ShowOverlay && !s_settings.ShowBgHelper))
+            if (s_settings == null || (!s_settings.ShowOverlay && !s_settings.ShowBgHelper && !s_settings.ShowPingOverlay))
             {
                 return;
             }
@@ -560,6 +577,11 @@ namespace SpeedMod
 
             if (s.Speed < s.MinSpeed) s.Speed = s.MinSpeed;
             if (s.Speed > s.MaxSpeed) s.Speed = s.MaxSpeed;
+
+            if (s.OverlayOpacity < 0.35f) s.OverlayOpacity = 0.35f;
+            if (s.OverlayOpacity > 1.0f) s.OverlayOpacity = 1.0f;
+            if (s.OverlayScale < 0.75f) s.OverlayScale = 0.75f;
+            if (s.OverlayScale > 1.40f) s.OverlayScale = 1.40f;
 
             if (s.OverlayX < 0f) s.OverlayX = 0f;
             if (s.OverlayX > 0.95f) s.OverlayX = 0.95f;
@@ -837,6 +859,7 @@ namespace SpeedMod
                     return;
                 }
 
+                BgGameTracker.NotifyReconnectRequested();
                 simulate.Invoke(network, null);
                 s_lastReconnectRealtime = Time.realtimeSinceStartup;
                 ShowStatus("Reconnecting...");
@@ -1068,9 +1091,16 @@ namespace SpeedMod
             }
 
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.85f, 1.75f);
+            float pillScale = scale * Mathf.Clamp(settings.OverlayScale, 0.75f, 1.40f);
+            Rect pillRect = Rect.zero;
             if (settings.ShowOverlay)
             {
-                DrawSpeedPill(scale, settings);
+                pillRect = DrawSpeedPill(pillScale, settings);
+            }
+
+            if (settings.ShowPingOverlay && NetworkPingTracker.HasLiveStatus)
+            {
+                DrawPingPill(pillScale, settings, pillRect);
             }
 
             if (settings.ShowBgHelper)
@@ -1079,7 +1109,7 @@ namespace SpeedMod
             }
         }
 
-        private void DrawSpeedPill(float scale, SpeedModSettings settings)
+        private Rect DrawSpeedPill(float scale, SpeedModSettings settings)
         {
             EnsureAssets();
 
@@ -1131,8 +1161,10 @@ namespace SpeedMod
             Event e = Event.current;
             Vector2 mouse = e != null ? e.mousePosition : Vector2.zero;
             bool overBar = barRect.Contains(mouse) || m_dragging;
+            bool lockPos = settings.LockOverlayPosition;
 
-            float targetAlpha = overBar ? 1.0f : 0.80f;
+            float baseAlpha = Mathf.Clamp(settings.OverlayOpacity, 0.35f, 1.0f);
+            float targetAlpha = overBar ? baseAlpha : Mathf.Clamp(baseAlpha * 0.85f, 0.30f, 1.0f);
             m_alpha = Mathf.MoveTowards(m_alpha, targetAlpha, dt * 4.5f);
 
             // Handle mouse wheel (±0.25) and drag vs click explicitly so dragging never triggers buttons.
@@ -1161,11 +1193,11 @@ namespace SpeedMod
                 }
                 else if (e.type == EventType.MouseDrag && m_mouseDown)
                 {
-                    if (!m_dragging && (mouse - m_pressPos).sqrMagnitude > 25f)
+                    if (!lockPos && !m_dragging && (mouse - m_pressPos).sqrMagnitude > 25f)
                     {
                         m_dragging = true;
                     }
-                    if (m_dragging)
+                    if (!lockPos && m_dragging)
                     {
                         float nx = Mathf.Clamp(mouse.x - m_dragOffset.x, 4f, maxX);
                         float ny = Mathf.Clamp(mouse.y - m_dragOffset.y, 4f, maxY);
@@ -1219,8 +1251,10 @@ namespace SpeedMod
                 GUI.color = new Color(1f, 1f, 1f, m_alpha);
                 GUI.DrawTexture(barRect, m_barTex, ScaleMode.StretchToFill, true);
 
-                // Grip dots
-                GUI.color = new Color(0.65f, 0.72f, 0.84f, m_alpha * 0.7f);
+                // Grip dots (dimmer when position is locked)
+                GUI.color = lockPos
+                    ? new Color(0.55f, 0.50f, 0.44f, m_alpha * 0.35f)
+                    : new Color(0.84f, 0.72f, 0.48f, m_alpha * 0.78f);
                 DrawCenteredIcon(gripRect, m_iconGrip, Mathf.Round(12f * scale));
 
                 // Minus button
@@ -1231,8 +1265,8 @@ namespace SpeedMod
                 bool hoverSpeed = !m_dragging && speedRect.Contains(mouse);
                 m_speedStyle.fontSize = Mathf.RoundToInt(13f * scale);
                 m_speedStyle.normal.textColor = settings.Speed > settings.MinSpeed + 0.001f
-                    ? (hoverSpeed ? new Color(1f, 0.91f, 0.65f, m_alpha) : new Color(0.96f, 0.84f, 0.51f, m_alpha))
-                    : (hoverSpeed ? new Color(0.88f, 0.92f, 0.98f, m_alpha) : new Color(0.63f, 0.69f, 0.79f, m_alpha));
+                    ? (hoverSpeed ? new Color(1f, 0.90f, 0.62f, m_alpha) : new Color(0.95f, 0.80f, 0.46f, m_alpha))
+                    : (hoverSpeed ? new Color(0.95f, 0.92f, 0.88f, m_alpha) : new Color(0.68f, 0.63f, 0.56f, m_alpha));
                 GUI.color = new Color(1f, 1f, 1f, m_alpha);
                 if (hoverSpeed)
                 {
@@ -1253,7 +1287,7 @@ namespace SpeedMod
                 m_speedStyle.fontSize = Mathf.RoundToInt(10.5f * scale);
                 m_speedStyle.normal.textColor = atMax
                     ? new Color(1f, 0.92f, 0.62f, m_alpha)
-                    : (maxHovered ? Color.white : new Color(0.86f, 0.78f, 0.56f, m_alpha));
+                    : (maxHovered ? Color.white : new Color(0.90f, 0.78f, 0.52f, m_alpha));
                 GUI.Label(maxRect, "MAX", m_speedStyle);
 
                 // Subtle vertical divider
@@ -1280,7 +1314,7 @@ namespace SpeedMod
                     m_speedStyle.fontSize = Mathf.RoundToInt(11f * scale);
                     m_speedStyle.normal.textColor = bgActive
                         ? new Color(1f, 0.92f, 0.62f, m_alpha)
-                        : (bgHovered ? Color.white : new Color(0.86f, 0.78f, 0.56f, m_alpha));
+                        : (bgHovered ? Color.white : new Color(0.90f, 0.78f, 0.52f, m_alpha));
                     GUI.Label(bgRect, "BG", m_speedStyle);
                 }
 
@@ -1296,7 +1330,9 @@ namespace SpeedMod
                         ? (ModEntry.Loc("Подождите ", "Wait ") + cd.ToString("0.0") + ModEntry.Loc(" с", "s"))
                         : ModEntry.Loc("Переподключиться к матчу", "Reconnect to match");
                     else if (showBgBtn && bgRect.Contains(mouse)) tip = ModEntry.Loc("Помощник БГ (F6)", "BG Helper (F6)");
-                    else if (gripRect.Contains(mouse)) tip = ModEntry.Loc("Перетащить панель", "Drag panel");
+                    else if (gripRect.Contains(mouse)) tip = lockPos
+                        ? ModEntry.Loc("Позиция закреплена в лаунчере", "Position locked in Launcher")
+                        : ModEntry.Loc("Перетащить панель", "Drag panel");
 
                     if (tip != null)
                     {
@@ -1307,6 +1343,71 @@ namespace SpeedMod
             finally
             {
                 GUI.color = prevColor;
+            }
+            return barRect;
+        }
+
+        private void DrawPingPill(float scale, SpeedModSettings settings, Rect barRect)
+        {
+            EnsureAssets();
+
+            string text = NetworkPingTracker.FormatDisplayText();
+            if (string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            m_tipStyle.fontSize = Mathf.RoundToInt(10.5f * scale);
+            Vector2 sz = m_tipStyle.CalcSize(new GUIContent(text));
+            float w = Math.Max(Mathf.Round(96f * scale), sz.x + Mathf.Round(18f * scale));
+            float h = Mathf.Round(20f * scale);
+
+            float x;
+            float y;
+            if (barRect.width > 1f)
+            {
+                x = Mathf.Clamp(barRect.xMax - w, 4f, Math.Max(4f, Screen.width - w - 4f));
+                y = (barRect.yMax + h + 6f < Screen.height) ? (barRect.yMax + Mathf.Round(4f * scale)) : (barRect.y - h - Mathf.Round(4f * scale));
+            }
+            else
+            {
+                x = Mathf.Clamp(settings.OverlayX * Screen.width, 4f, Math.Max(4f, Screen.width - w - 4f));
+                y = Mathf.Clamp(settings.OverlayY * Screen.height, 4f, Math.Max(4f, Screen.height - h - 4f));
+            }
+
+            float alpha = Mathf.Clamp(settings.OverlayOpacity * 0.92f, 0.35f, 1.0f);
+            int ms = NetworkPingTracker.LastPingMs;
+            int failPct = NetworkPingTracker.FailedPercent;
+            Color txtCol;
+            if (ms < 0 || failPct >= 40)
+            {
+                txtCol = new Color(0.94f, 0.42f, 0.44f, alpha);
+            }
+            else if (ms >= 140 || failPct > 0)
+            {
+                txtCol = new Color(0.96f, 0.46f, 0.44f, alpha);
+            }
+            else if (ms >= 75)
+            {
+                txtCol = new Color(0.96f, 0.78f, 0.34f, alpha);
+            }
+            else
+            {
+                txtCol = new Color(0.36f, 0.86f, 0.62f, alpha);
+            }
+
+            GUI.depth = -1001;
+            Color prev = GUI.color;
+            try
+            {
+                GUI.color = new Color(1f, 1f, 1f, alpha);
+                GUI.DrawTexture(new Rect(x, y, w, h), m_tooltipTex, ScaleMode.StretchToFill, true);
+                m_tipStyle.normal.textColor = txtCol;
+                GUI.Label(new Rect(x, y, w, h), text, m_tipStyle);
+            }
+            finally
+            {
+                GUI.color = prev;
             }
         }
 
@@ -1371,40 +1472,40 @@ namespace SpeedMod
             }
 
             m_barTex = MakeRoundedRectTexture(424, 68, 30f, 3.0f,
-                new Color(0.08f, 0.11f, 0.17f, 0.94f),
-                new Color(0.84f, 0.66f, 0.31f, 0.85f));
+                new Color(0.09f, 0.075f, 0.065f, 0.95f),
+                new Color(0.90f, 0.66f, 0.23f, 0.88f));
 
             m_tooltipTex = MakeRoundedRectTexture(160, 40, 12f, 2.0f,
-                new Color(0.07f, 0.09f, 0.15f, 0.95f),
-                new Color(0.32f, 0.42f, 0.60f, 0.75f));
+                new Color(0.08f, 0.07f, 0.06f, 0.96f),
+                new Color(0.36f, 0.30f, 0.23f, 0.85f));
 
             m_btnNormal = MakeRoundedRectTexture(64, 52, 14f, 2.0f,
-                new Color(0.14f, 0.18f, 0.28f, 1f),
-                new Color(0.25f, 0.33f, 0.48f, 0.85f));
+                new Color(0.15f, 0.13f, 0.11f, 1f),
+                new Color(0.28f, 0.24f, 0.19f, 0.90f));
             m_btnHover = MakeRoundedRectTexture(64, 52, 14f, 2.0f,
-                new Color(0.20f, 0.27f, 0.40f, 1f),
-                new Color(0.90f, 0.72f, 0.36f, 0.95f));
+                new Color(0.21f, 0.18f, 0.14f, 1f),
+                new Color(0.90f, 0.66f, 0.23f, 0.95f));
             m_btnDown = MakeRoundedRectTexture(64, 52, 14f, 2.0f,
-                new Color(0.10f, 0.13f, 0.21f, 1f),
-                new Color(0.84f, 0.66f, 0.31f, 0.9f));
+                new Color(0.11f, 0.095f, 0.08f, 1f),
+                new Color(0.84f, 0.60f, 0.20f, 0.90f));
             m_btnDisabled = MakeRoundedRectTexture(64, 52, 14f, 2.0f,
-                new Color(0.10f, 0.13f, 0.20f, 0.7f),
-                new Color(0.18f, 0.23f, 0.33f, 0.5f));
+                new Color(0.10f, 0.09f, 0.08f, 0.7f),
+                new Color(0.19f, 0.16f, 0.13f, 0.5f));
 
             m_btnBlueNormal = MakeRoundedRectTexture(72, 52, 14f, 2.0f,
-                new Color(0.16f, 0.42f, 0.78f, 1f),
-                new Color(0.35f, 0.62f, 0.96f, 0.9f));
+                new Color(0.11f, 0.56f, 0.53f, 1f),
+                new Color(0.20f, 0.78f, 0.74f, 0.92f));
             m_btnBlueHover = MakeRoundedRectTexture(72, 52, 14f, 2.0f,
-                new Color(0.22f, 0.51f, 0.91f, 1f),
-                new Color(0.95f, 0.78f, 0.42f, 0.95f));
+                new Color(0.15f, 0.68f, 0.64f, 1f),
+                new Color(0.94f, 0.74f, 0.36f, 0.95f));
             m_btnBlueDown = MakeRoundedRectTexture(72, 52, 14f, 2.0f,
-                new Color(0.12f, 0.33f, 0.63f, 1f),
-                new Color(0.30f, 0.54f, 0.86f, 0.9f));
+                new Color(0.08f, 0.44f, 0.41f, 1f),
+                new Color(0.17f, 0.68f, 0.65f, 0.90f));
             m_btnAmber = MakeRoundedRectTexture(72, 52, 14f, 2.0f,
-                new Color(0.45f, 0.33f, 0.14f, 0.95f),
-                new Color(0.86f, 0.65f, 0.28f, 0.9f));
+                new Color(0.42f, 0.30f, 0.12f, 0.96f),
+                new Color(0.90f, 0.66f, 0.23f, 0.92f));
 
-            m_dividerTex = MakeSolidTexture(new Color(0.35f, 0.44f, 0.60f, 0.55f));
+            m_dividerTex = MakeSolidTexture(new Color(0.45f, 0.37f, 0.26f, 0.60f));
             m_iconMinus = MakeMinusIcon(48);
             m_iconPlus = MakePlusIcon(48);
             m_iconReconnect = MakeReconnectIcon(48);
@@ -1638,6 +1739,239 @@ namespace SpeedMod
                     new Vector2(Vector2.Dot(pq1, pq1), s * (v1.x * e1.y - v1.y * e1.x))),
                 new Vector2(Vector2.Dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x)));
             return -Mathf.Sqrt(d.x) * Mathf.Sign(d.y);
+        }
+    }
+
+    internal static class NetworkPingTracker
+    {
+        private static bool s_resolved;
+        private static MethodInfo s_netGet;
+        private static MethodInfo s_getTargetServer;
+        private static MethodInfo s_getPort;
+        private static MethodInfo s_getRegion;
+        private static MethodInfo s_isConnected;
+
+        private static readonly bool[] s_recentResults = new bool[10];
+        private static int s_recentCount;
+        private static int s_recentPos;
+        private static readonly object s_lock = new object();
+
+        private static float s_nextProbeTime;
+        private static volatile int s_probeInFlight;
+
+        public static volatile int LastPingMs = -1;
+        public static volatile int FailedPercent;
+        public static volatile string RegionLabel = "-";
+        public static volatile bool HasLiveStatus;
+
+        public static void Tick(bool enabled)
+        {
+            if (!enabled)
+            {
+                HasLiveStatus = false;
+                return;
+            }
+
+            if (!s_resolved)
+            {
+                ResolveNetwork();
+            }
+
+            if (s_netGet == null || s_getTargetServer == null || s_getPort == null)
+            {
+                HasLiveStatus = false;
+                return;
+            }
+
+            object net = null;
+            try { net = s_netGet.Invoke(null, null); } catch { }
+            if (net == null)
+            {
+                ResetState();
+                return;
+            }
+
+            bool connected = false;
+            try
+            {
+                if (s_isConnected != null)
+                {
+                    object v = s_isConnected.Invoke(net, null);
+                    connected = v is bool && (bool)v;
+                }
+            }
+            catch
+            {
+            }
+
+            if (!connected)
+            {
+                ResetState();
+                return;
+            }
+
+            string host = null;
+            int port = 0;
+            try
+            {
+                host = s_getTargetServer.Invoke(null, null) as string;
+                object portObj = s_getPort.Invoke(null, null);
+                port = portObj != null ? Convert.ToInt32(portObj, CultureInfo.InvariantCulture) : 0;
+            }
+            catch
+            {
+            }
+
+            if (string.IsNullOrEmpty(host) || port <= 0)
+            {
+                ResetState();
+                return;
+            }
+
+            try
+            {
+                if (s_getRegion != null)
+                {
+                    object reg = s_getRegion.Invoke(net, null);
+                    RegionLabel = MapRegion(reg != null ? reg.ToString() : string.Empty);
+                }
+            }
+            catch
+            {
+            }
+
+            HasLiveStatus = true;
+
+            float now = Time.realtimeSinceStartup;
+            if (now >= s_nextProbeTime && s_probeInFlight == 0)
+            {
+                s_nextProbeTime = now + 3.5f;
+                s_probeInFlight = 1;
+                string probeHost = host;
+                int probePort = port;
+                ThreadPool.QueueUserWorkItem(delegate { ProbeWorker(probeHost, probePort); });
+            }
+        }
+
+        private static void ProbeWorker(string host, int port)
+        {
+            bool ok = false;
+            int elapsedMs = -1;
+            try
+            {
+                using (TcpClient client = new TcpClient())
+                {
+                    Stopwatch sw = Stopwatch.StartNew();
+                    IAsyncResult ar = client.BeginConnect(host, port, null, null);
+                    if (ar.AsyncWaitHandle.WaitOne(2000))
+                    {
+                        client.EndConnect(ar);
+                        sw.Stop();
+                        elapsedMs = (int)Math.Min(999L, Math.Max(1L, sw.ElapsedMilliseconds));
+                        ok = true;
+                    }
+                }
+            }
+            catch
+            {
+                ok = false;
+            }
+            finally
+            {
+                RecordOutcome(ok, elapsedMs);
+                s_probeInFlight = 0;
+            }
+        }
+
+        private static void RecordOutcome(bool ok, int ms)
+        {
+            lock (s_lock)
+            {
+                if (ok && ms > 0)
+                {
+                    LastPingMs = ms;
+                }
+                s_recentResults[s_recentPos] = ok;
+                s_recentPos = (s_recentPos + 1) % s_recentResults.Length;
+                if (s_recentCount < s_recentResults.Length)
+                {
+                    s_recentCount++;
+                }
+
+                int fails = 0;
+                for (int i = 0; i < s_recentCount; i++)
+                {
+                    if (!s_recentResults[i]) fails++;
+                }
+                FailedPercent = s_recentCount > 0 ? (fails * 100) / s_recentCount : 0;
+            }
+        }
+
+        private static void ResetState()
+        {
+            HasLiveStatus = false;
+            LastPingMs = -1;
+            FailedPercent = 0;
+            lock (s_lock)
+            {
+                s_recentCount = 0;
+                s_recentPos = 0;
+            }
+        }
+
+        public static string FormatDisplayText()
+        {
+            if (!HasLiveStatus)
+            {
+                return string.Empty;
+            }
+
+            int ms = LastPingMs;
+            int fail = FailedPercent;
+            string reg = RegionLabel;
+            string msPart = ms > 0 ? (ms.ToString(CultureInfo.InvariantCulture) + " ms") : "-- ms";
+            string result = msPart + " · " + (!string.IsNullOrEmpty(reg) ? reg : "-");
+            if (fail > 0)
+            {
+                result += " · " + fail.ToString(CultureInfo.InvariantCulture) + "%!";
+            }
+            return result;
+        }
+
+        private static string MapRegion(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "-";
+            string upper = raw.ToUpperInvariant();
+            if (upper.IndexOf("EU", StringComparison.Ordinal) >= 0) return "EU";
+            if (upper.IndexOf("US", StringComparison.Ordinal) >= 0) return "US";
+            if (upper.IndexOf("KR", StringComparison.Ordinal) >= 0 || upper.IndexOf("TW", StringComparison.Ordinal) >= 0) return "ASIA";
+            if (upper.IndexOf("CN", StringComparison.Ordinal) >= 0) return "CN";
+            return "-";
+        }
+
+        private static void ResolveNetwork()
+        {
+            s_resolved = true;
+            try
+            {
+                Assembly[] asms = AppDomain.CurrentDomain.GetAssemblies();
+                Type netType = null;
+                for (int i = 0; i < asms.Length; i++)
+                {
+                    netType = asms[i].GetType("Network");
+                    if (netType != null) break;
+                }
+                if (netType == null) return;
+
+                s_netGet = netType.GetMethod("Get", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
+                s_getTargetServer = netType.GetMethod("GetTargetServer", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
+                s_getPort = netType.GetMethod("GetPort", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
+                s_getRegion = netType.GetMethod("GetCurrentRegion", Type.EmptyTypes);
+                s_isConnected = netType.GetMethod("IsConnectedToGameServer", Type.EmptyTypes);
+            }
+            catch
+            {
+            }
         }
     }
 }

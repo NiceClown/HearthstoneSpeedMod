@@ -102,6 +102,11 @@ namespace SpeedModCore
         public bool ShowStatus = true;
         public bool ShowOverlay = true;
         public bool ShowBgHelper = true;
+        public bool LockOverlayPosition = false;
+        public float OverlayOpacity = 0.95f;
+        public float OverlayScale = 1.0f;
+        public bool ShowOpponentMemory = true;
+        public bool ShowPingOverlay = true;
         public string Language = "auto";
         public float OverlayX = 0.78f;
         public float OverlayY = 0.015f;
@@ -122,6 +127,11 @@ namespace SpeedModCore
 
             if (Speed < MinSpeed) Speed = MinSpeed;
             if (Speed > MaxSpeed) Speed = MaxSpeed;
+
+            if (OverlayOpacity < 0.35f) OverlayOpacity = 0.35f;
+            if (OverlayOpacity > 1.0f) OverlayOpacity = 1.0f;
+            if (OverlayScale < 0.75f) OverlayScale = 0.75f;
+            if (OverlayScale > 1.40f) OverlayScale = 1.40f;
 
             if (OverlayX < 0f) OverlayX = 0f;
             if (OverlayX > 0.95f) OverlayX = 0.95f;
@@ -166,6 +176,11 @@ namespace SpeedModCore
                 config.ShowStatus = ReadBool(text, "ShowStatus", config.ShowStatus);
                 config.ShowOverlay = ReadBool(text, "ShowOverlay", config.ShowOverlay);
                 config.ShowBgHelper = ReadBool(text, "ShowBgHelper", config.ShowBgHelper);
+                config.LockOverlayPosition = ReadBool(text, "LockOverlayPosition", config.LockOverlayPosition);
+                config.OverlayOpacity = ReadFloat(text, "OverlayOpacity", config.OverlayOpacity);
+                config.OverlayScale = ReadFloat(text, "OverlayScale", config.OverlayScale);
+                config.ShowOpponentMemory = ReadBool(text, "ShowOpponentMemory", config.ShowOpponentMemory);
+                config.ShowPingOverlay = ReadBool(text, "ShowPingOverlay", config.ShowPingOverlay);
                 config.Language = ReadString(text, "Language", config.Language);
                 config.OverlayX = ReadFloat(text, "OverlayX", config.OverlayX);
                 config.OverlayY = ReadFloat(text, "OverlayY", config.OverlayY);
@@ -221,7 +236,8 @@ namespace SpeedModCore
             bool needsOverlay = !HasProperty(text, "ShowOverlay") || !HasProperty(text, "OverlayX") || !HasProperty(text, "OverlayY");
             bool needsBg = !HasProperty(text, "ShowBgHelper") || !HasProperty(text, "KeyBgPanel") || !HasProperty(text, "BgPanelX");
             bool needsLang = !HasProperty(text, "Language");
-            if (!needsKey && !needsRange && !needsOverlay && !needsBg && !needsLang)
+            bool needsOverlayOpts = !HasProperty(text, "LockOverlayPosition") || !HasProperty(text, "OverlayOpacity") || !HasProperty(text, "OverlayScale") || !HasProperty(text, "ShowOpponentMemory") || !HasProperty(text, "ShowPingOverlay");
+            if (!needsKey && !needsRange && !needsOverlay && !needsBg && !needsLang && !needsOverlayOpts)
             {
                 return false;
             }
@@ -250,6 +266,11 @@ namespace SpeedModCore
             sb.Append("    \"ShowStatus\": ").Append(ShowStatus ? "true" : "false").Append(",\n");
             sb.Append("    \"ShowOverlay\": ").Append(ShowOverlay ? "true" : "false").Append(",\n");
             sb.Append("    \"ShowBgHelper\": ").Append(ShowBgHelper ? "true" : "false").Append(",\n");
+            sb.Append("    \"LockOverlayPosition\": ").Append(LockOverlayPosition ? "true" : "false").Append(",\n");
+            sb.Append("    \"OverlayOpacity\": ").Append(Format(OverlayOpacity)).Append(",\n");
+            sb.Append("    \"OverlayScale\": ").Append(Format(OverlayScale)).Append(",\n");
+            sb.Append("    \"ShowOpponentMemory\": ").Append(ShowOpponentMemory ? "true" : "false").Append(",\n");
+            sb.Append("    \"ShowPingOverlay\": ").Append(ShowPingOverlay ? "true" : "false").Append(",\n");
             sb.Append("    \"Language\": \"").Append(Escape(Language)).Append("\",\n");
             sb.Append("    \"OverlayX\": ").Append(FormatFloat4(OverlayX)).Append(",\n");
             sb.Append("    \"OverlayY\": ").Append(FormatFloat4(OverlayY)).Append(",\n");
@@ -309,7 +330,7 @@ namespace SpeedModCore
     /// </summary>
     public static class InstallerCore
     {
-        public const string AppVersion = "2.2.2";
+        public const string AppVersion = "2.3.0";
         public const string ModAssemblyFile = "SpeedMod.dll";
         public const string ModEntryTypeName = "SpeedMod.ModEntry";
         public const string ModTickMethodName = "Tick";

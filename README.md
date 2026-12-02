@@ -6,21 +6,24 @@ An independent, open-source animation speed mod and Battlegrounds overlay for He
 
 ## Features
 
-### 1. Animation Speed Control & Fast Reconnect
+### 1. Chrono-Sidebar Launcher, Animation Speed & Fast Reconnect
+- **Variant 2 Chrono-Sidebar Launcher**: Custom Obsidian / Tavern Gold / Chrono-Teal interface (`4` tabs: Overview, Overlay & Keys, Embedded BG Reference, Diagnostics) with Hearthstone-style runic switches, system tray minimize support, quick speed preset chips (`x1`, `x2`, `x3`, `x5`, `MAX`), and live top-bar status + Reconnect action.
 - **Adjustable Speed (`x1` – `x10`)**: Speeds up combat, tavern animations, and card resolution cleanly via `TimeScaleMgr`.
 - **In-Game Draggable Pill Overlay**:
   - **Mouse wheel** over the speed pill adjusts speed in smooth `±0.25` increments.
   - **`−` / `+`** buttons change speed by the configured step.
   - **Speed readout** toggles between `x1` and your remembered speed.
   - **`MAX`** button jumps straight to your configured maximum (`x10` by default).
-  - **`REC`** button triggers an instant fast reconnect to skip long combat animations.
+  - **`REC`** button triggers an instant fast reconnect (`ReconnectToGame()`) while preserving scanned BG opponent boards and combat memory across `F5`.
   - **`BG`** button toggles the Battlegrounds Assistant overlay (`F6`).
+- **In-Game Server Ping & Region Overlay**: Measures live TCP latency (`ms`) to the connected Hearthstone server (`EU` / `US` / `AP`) on a compact pill.
+- **Overlay Customization**: Adjust overlay scale (`75%–140%`), opacity (`35%–100%`), lock overlay drag position, and reset saved overlay positions in one click.
 - **Configurable Hotkeys** (`SpeedMod.json` or GUI):
   - `F1`: Slower · `F2`: Faster · `F3`: Reset / Toggle `x1` · `F4`: Max Speed · `F5`: Reconnect · `F6`: Toggle BG Panel.
 
 ### 2. Free Battlegrounds Assistant Overlay (No Subscription Required)
 - **Hero Picker Helper**: Shows Firestone tier (`S/A/B/C/D`), average placement, pick rate, armor, curve advice, and tribe impact right above the hero selection screen.
-- **Hover Opponent Boards with Portraits & Real Combat Stats**: Hover over any player on the leaderboard (or open the **Boards** tab) to inspect their last seen warband with card portraits, minion names, Golden badges, and **real buffed combat stats** (rather than stock base tavern stats).
+- **Opponent Memory & Hover Boards with Real Combat Stats**: Displays last combat damage badges (`+N` / `-N` / `0`) right on leaderboard tiles and in the **Boards** tab; hover over any player on the leaderboard to inspect their last seen warband with card portraits, minion names, Golden badges, and **real buffed combat stats** (rather than stock base tavern stats), preserved cleanly even after `F5` reconnects.
 - **Meta Comps**: Firestone + HSReplay tier-listed comps filtered live by active lobby tribes, with Core/Addon cards and guides.
 - **Season 15: Warped Empire — Timewarped Tavern**: Browse Minor (Turn 6) and Major (Turn 9) Timewarped cards (minions, spells, and 2nd Hero Power spells) with Chronum costs, Patch 37.2 new-card indicators, active lobby-tribe filtering, and Firestone average placement stats.
 - **Unique & Season 15 Keyword Cards**: Searchable reference for Tier 7 minions, Hero Buddies, Darkmoon Prizes, Quest Rewards, and Season 15 **Resilient**, **Mission**, and **Elemental Invocation** cards.
