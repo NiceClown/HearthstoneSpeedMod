@@ -18,6 +18,35 @@ namespace SpeedModCore
         public const string CecilResource = "Mono.Cecil.dll";
         public const string IconResource = "app.ico";
 
+        /// <summary>
+        /// Prefix of the launcher skin images (src/Assets/ui/launcher/*), embedded by build.ps1
+        /// as "ui.launcher.&lt;file&gt;". Every image is optional: the launcher paints a
+        /// procedural fallback when a resource is missing.
+        /// </summary>
+        public const string LauncherUiPrefix = "ui.launcher.";
+
+        /// <summary>Names of all embedded resources that start with the given prefix.</summary>
+        public static string[] ListResources(string prefix)
+        {
+            try
+            {
+                string[] all = Assembly.GetExecutingAssembly().GetManifestResourceNames();
+                System.Collections.Generic.List<string> hits = new System.Collections.Generic.List<string>();
+                for (int i = 0; i < all.Length; i++)
+                {
+                    if (all[i].StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        hits.Add(all[i]);
+                    }
+                }
+                return hits.ToArray();
+            }
+            catch
+            {
+                return new string[0];
+            }
+        }
+
         public static Stream Open(string resourceName)
         {
             try

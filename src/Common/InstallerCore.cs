@@ -355,7 +355,7 @@ namespace SpeedModCore
     /// </summary>
     public static class InstallerCore
     {
-        public const string AppVersion = "2.3.1";
+        public const string AppVersion = "2.4.0";
         public const string ModAssemblyFile = "SpeedMod.dll";
         public const string ModEntryTypeName = "SpeedMod.ModEntry";
         public const string ModTickMethodName = "Tick";
