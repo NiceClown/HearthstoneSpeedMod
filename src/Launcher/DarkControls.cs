@@ -200,17 +200,29 @@ namespace SpeedModLauncher
         private static readonly Dictionary<string, Bitmap> RawCache = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, Bitmap> Cache = new Dictionary<string, Bitmap>();
         private static readonly Dictionary<string, Font> FontCache = new Dictionary<string, Font>();
-        private static readonly Dictionary<string, int> SliceCaps = BuildSliceCaps();
+        private static readonly Dictionary<string, int[]> SliceCaps = BuildSliceCaps();
         private static string _serifFamily;
 
         public static readonly Color TextOnPlate = Color.FromArgb(255, 242, 214);
-        public static readonly Color TextOnGold = Color.FromArgb(58, 32, 8);
+        public static readonly Color TextOnGold = Color.FromArgb(44, 22, 2);
         public static readonly Color TextShadow = Color.FromArgb(24, 12, 4);
 
-        // Source cap widths (in source pixels) of the 3-slice plates; unknown files fall back to a ratio.
-        private static Dictionary<string, int> BuildSliceCaps()
+        // Source cap widths {left, right} (source pixels) of the 3-slice plates, from src/Assets/ui/manifest.json.
+        private static Dictionary<string, int[]> BuildSliceCaps()
         {
-            Dictionary<string, int> d = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, int[]> d = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+            string[] tints = new string[] { "gold", "teal", "red", "bronze" };
+            string[] states = new string[] { "normal", "hover", "pressed" };
+            for (int t = 0; t < tints.Length; t++)
+            {
+                for (int s = 0; s < states.Length; s++)
+                {
+                    d["btn_" + tints[t] + "_" + states[s] + ".png"] = new int[] { 34, 34 };
+                }
+            }
+            d["nav_active.png"] = new int[] { 20, 44 };
+            d["nav_hover.png"] = new int[] { 20, 44 };
+            d["header_plaque.png"] = new int[] { 66, 66 };
             return d;
         }
 
@@ -318,19 +330,22 @@ namespace SpeedModLauncher
             {
                 return;
             }
-            Rectangle s = r;
-            s.Offset(1, 1);
-            TextRenderer.DrawText(g, text, f, s, shadow, flags);
+            if (shadow.A > 0)
+            {
+                Rectangle s = r;
+                s.Offset(1, 1);
+                TextRenderer.DrawText(g, text, f, s, shadow, flags);
+            }
             TextRenderer.DrawText(g, text, f, r, color, flags);
         }
 
         /// <summary>Outlined, gradient-filled serif text fitted into box (used for PLAY, brand, medallion).</summary>
-        public static void TextPath(Graphics g, string text, float emPx, RectangleF box, Color top, Color bottom,
+        public static RectangleF TextPath(Graphics g, string text, float emPx, RectangleF box, Color top, Color bottom,
             Color outline, float outlineWidth, int align)
         {
             if (string.IsNullOrEmpty(text) || box.Width < 2f || box.Height < 2f)
             {
-                return;
+                return RectangleF.Empty;
             }
             FontFamily fam;
             try
@@ -350,7 +365,7 @@ namespace SpeedModLauncher
                 RectangleF b = path.GetBounds();
                 if (b.Width < 1f || b.Height < 1f)
                 {
-                    return;
+                    return RectangleF.Empty;
                 }
                 float scale = Math.Min(1f, Math.Min(box.Width / b.Width, box.Height / b.Height));
                 float w = b.Width * scale;
@@ -393,6 +408,7 @@ namespace SpeedModLauncher
                     g.FillPath(fb, path);
                 }
                 g.SmoothingMode = sm;
+                return new RectangleF(x, y, w, h);
             }
         }
 
@@ -579,12 +595,12 @@ namespace SpeedModLauncher
             return Store(key, b);
         }
 
-        private static int CapOf(string file, Bitmap src)
+        private static int CapOf(string file, Bitmap src, int side)
         {
-            int cap;
-            if (SliceCaps.TryGetValue(file, out cap) && cap > 0)
+            int[] caps;
+            if (SliceCaps.TryGetValue(file, out caps) && caps[side] > 0)
             {
-                return Math.Min(cap, src.Width / 2 - 1);
+                return Math.Min(caps[side], src.Width / 2 - 1);
             }
             return (int)Math.Min(src.Height * 0.62f, src.Width * 0.3f);
         }
@@ -603,24 +619,28 @@ namespace SpeedModLauncher
             {
                 return null;
             }
-            int srcCap = CapOf(file, src);
+            int srcL = CapOf(file, src, 0);
+            int srcR = CapOf(file, src, 1);
             float scale = h / (float)src.Height;
-            int cap = (int)Math.Round(srcCap * scale);
-            if (cap * 2 > w)
+            int capL = (int)Math.Round(srcL * scale);
+            int capR = (int)Math.Round(srcR * scale);
+            if (capL + capR > w)
             {
-                cap = w / 2;
+                float k = w / (float)(capL + capR);
+                capL = (int)(capL * k);
+                capR = w - capL;
             }
             Bitmap b = NewBitmap(w, h);
             using (Graphics g = Graphics.FromImage(b))
             using (ImageAttributes ia = MakeAttributes(fx))
             {
                 HighQuality(g);
-                g.DrawImage(src, new Rectangle(0, 0, cap, h), 0, 0, srcCap, src.Height, GraphicsUnit.Pixel, ia);
-                if (w - cap * 2 > 0)
+                g.DrawImage(src, new Rectangle(0, 0, capL, h), 0, 0, srcL, src.Height, GraphicsUnit.Pixel, ia);
+                if (w - capL - capR > 0)
                 {
-                    g.DrawImage(src, new Rectangle(cap, 0, w - cap * 2, h), srcCap, 0, src.Width - srcCap * 2, src.Height, GraphicsUnit.Pixel, ia);
+                    g.DrawImage(src, new Rectangle(capL, 0, w - capL - capR, h), srcL, 0, src.Width - srcL - srcR, src.Height, GraphicsUnit.Pixel, ia);
                 }
-                g.DrawImage(src, new Rectangle(w - cap, 0, cap, h), src.Width - srcCap, 0, srcCap, src.Height, GraphicsUnit.Pixel, ia);
+                g.DrawImage(src, new Rectangle(w - capR, 0, capR, h), src.Width - srcR, 0, srcR, src.Height, GraphicsUnit.Pixel, ia);
             }
             return Store(key, b);
         }
@@ -1575,11 +1595,6 @@ namespace SpeedModLauncher
                     Skin.DrawStar(g, x + 17f, PlaqueHeight * 0.5f, 5f, Theme.GoldBright);
                     Skin.DrawStar(g, x + plaqueW - 17f, PlaqueHeight * 0.5f, 5f, Theme.GoldBright);
                 }
-                else
-                {
-                    Skin.DrawStar(g, x + 20f, PlaqueHeight * 0.5f, 4.5f, Theme.GoldBright);
-                    Skin.DrawStar(g, x + plaqueW - 20f, PlaqueHeight * 0.5f, 4.5f, Theme.GoldBright);
-                }
                 Skin.ShadowText(g, text, f, new Rectangle(x, 0, plaqueW, PlaqueHeight), Theme.GoldBright, Skin.TextShadow,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             }
@@ -1806,7 +1821,7 @@ namespace SpeedModLauncher
             else if (kind == PlateKind.Gold)
             {
                 textColor = Skin.TextOnGold;
-                shadow = Color.FromArgb(250, 220, 150);
+                shadow = Color.Empty;
             }
             else if (_style == ButtonStyle.Subtle)
             {
@@ -1819,8 +1834,8 @@ namespace SpeedModLauncher
                 shadow = Skin.TextShadow;
             }
 
-            int padX = Math.Max(10, Height / 2);
-            int iconSize = _icon != IconKind.None ? Math.Min(18, Math.Max(12, Height - 12)) : 0;
+            int padX = PadX;
+            int iconSize = IconSize;
             bool vectorIcon = kind == PlateKind.Gold || !Enabled;
             if (_icon != IconKind.None && hasText)
             {
@@ -1831,10 +1846,19 @@ namespace SpeedModLauncher
                 int total = iconSize + gap + Math.Min(ts.Width, maxText);
                 int sx = (Width - total) / 2;
                 Rectangle ir = new Rectangle(sx, (Height - iconSize) / 2 + press, iconSize, iconSize);
-                Skin.DrawIcon(g, _icon, ir, textColor, vectorIcon);
+                if (kind == PlateKind.Gold && Enabled)
+                {
+                    Rectangle sr = ir;
+                    sr.Offset(1, 1);
+                    Skin.DrawVectorIcon(g, _icon, sr, Color.FromArgb(78, 40, 6));
+                    Skin.DrawVectorIcon(g, _icon, ir, Color.FromArgb(255, 248, 226));
+                }
+                else
+                {
+                    Skin.DrawIcon(g, _icon, ir, textColor, vectorIcon);
+                }
                 Rectangle tr = new Rectangle(sx + iconSize + gap, press, Math.Min(ts.Width, maxText) + 2, Height);
-                Skin.ShadowText(g, Text, f, tr, textColor, shadow,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                DrawCaption(g, f, tr, textColor, shadow, kind == PlateKind.Gold && Enabled, -1);
             }
             else if (_icon != IconKind.None)
             {
@@ -1845,9 +1869,74 @@ namespace SpeedModLauncher
             {
                 Font f = Skin.FitSerif(g, Text, Font.Size, Math.Max(10, Width - padX * 2), 6.75f);
                 Rectangle tr = new Rectangle(0, press, Width, Height);
-                Skin.ShadowText(g, Text, f, tr, textColor, shadow, centerFlags);
+                DrawCaption(g, f, tr, textColor, shadow, kind == PlateKind.Gold && Enabled, 0);
             }
             DrawFocus(g);
+        }
+
+        private void DrawCaption(Graphics g, Font f, Rectangle tr, Color textColor, Color shadow, bool embossed, int align)
+        {
+            if (embossed)
+            {
+                // Hearthstone gold plates: cream lettering with a dark outline
+                Size ts = Skin.Measure(g, Text, f);
+                float ex = align < 0 ? tr.X : tr.X + (tr.Width - ts.Width) * 0.5f;
+                RectangleF box = new RectangleF(ex - 1f, tr.Y + (tr.Height - ts.Height) * 0.5f - 1f, ts.Width + 2f, ts.Height + 2f);
+                Skin.TextPath(g, Text, f.SizeInPoints * 96f / 72f, box, Color.FromArgb(255, 252, 238), Color.FromArgb(255, 230, 170),
+                    Color.FromArgb(78, 40, 6), 2.4f, align < 0 ? -1 : 0);
+                return;
+            }
+            TextFormatFlags flags = (align < 0 ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter) |
+                TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+            Skin.ShadowText(g, Text, f, tr, textColor, shadow, flags);
+        }
+
+        private int PadX
+        {
+            get { return Math.Max(8, (int)(Height * 0.34f)); }
+        }
+
+        private int IconSize
+        {
+            get { return _icon != IconKind.None ? Math.Min(18, Math.Max(12, Height - 12)) : 0; }
+        }
+
+        private int NavIconSize
+        {
+            get { return Math.Max(16, Height - 14); }
+        }
+
+        /// <summary>Width available for the caption (used to give button groups one uniform font size).</summary>
+        public int TextMaxWidth()
+        {
+            if (_style == ButtonStyle.NavItem || _style == ButtonStyle.NavActive)
+            {
+                return Math.Max(10, Width - (9 + NavIconSize + 7) - 12);
+            }
+            int w = Width - PadX * 2;
+            if (_icon != IconKind.None)
+            {
+                w -= IconSize + 5;
+            }
+            return Math.Max(10, w);
+        }
+
+        public float FitFontSize(float baseSize, float minSize)
+        {
+            string text = Text ?? string.Empty;
+            int maxW = TextMaxWidth();
+            float s = baseSize;
+            while (s > minSize)
+            {
+                Size sz = TextRenderer.MeasureText(text, Skin.Serif(s), new Size(int.MaxValue, int.MaxValue),
+                    TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                if (sz.Width <= maxW)
+                {
+                    return s;
+                }
+                s -= 0.25f;
+            }
+            return minSize;
         }
 
         private void DrawFocus(Graphics g)
@@ -1873,7 +1962,7 @@ namespace SpeedModLauncher
                 : Skin.Plate(PlateKind.NavHover, 0, Width, Height, _hovered ? 0 : 2);
             Skin.Blit(g, plate, 0, 0);
 
-            int sz = Math.Max(16, Height - 12);
+            int sz = NavIconSize;
             int ix = 9;
             int iy = (Height - sz) / 2;
             Bitmap icon = string.IsNullOrEmpty(NavIconFile) ? null : Skin.Glyph(NavIconFile, sz);
@@ -1888,9 +1977,9 @@ namespace SpeedModLauncher
 
             if (hasText)
             {
-                int tx = ix + sz + 8;
-                int maxW = Math.Max(10, Width - tx - 12);
-                Font f = Skin.FitSerif(g, Text, 10.75f, maxW, 8f);
+                int tx = ix + sz + 7;
+                int maxW = TextMaxWidth();
+                Font f = Skin.FitSerif(g, Text, Font.Size, maxW, 7.5f);
                 Color c = active ? Color.FromArgb(255, 244, 210) : (_hovered ? Color.FromArgb(252, 236, 200) : Color.FromArgb(222, 200, 162));
                 Skin.ShadowText(g, Text, f, new Rectangle(tx, 0, maxW + 4, Height), c, Skin.TextShadow,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
@@ -2987,9 +3076,13 @@ namespace SpeedModLauncher
             Skin.HighQuality(g);
 
             RectangleF track = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            if (!_active)
+            {
+                return;
+            }
             using (GraphicsPath tp = Theme.RoundedRect(track, Height * 0.5f))
-            using (SolidBrush tb = new SolidBrush(Color.FromArgb(_active ? 200 : 90, 10, 6, 3)))
-            using (Pen rim = new Pen(Color.FromArgb(_active ? 160 : 70, 170, 124, 60), 1f))
+            using (SolidBrush tb = new SolidBrush(Color.FromArgb(200, 10, 6, 3)))
+            using (Pen rim = new Pen(Color.FromArgb(160, 170, 124, 60), 1f))
             {
                 g.FillPath(tb, tp);
                 g.DrawPath(rim, tp);
@@ -3138,7 +3231,15 @@ namespace SpeedModLauncher
                 Skin.Blit(g, Skin.Plate(kind, 0, Width, Height, 0), 0, 0);
                 Font f = Skin.FitSerif(g, text, Font.Size + 0.5f, Width - 16, 7f);
                 Color tc = kind == PlateKind.Gold ? Skin.TextOnGold : (kind == PlateKind.Teal ? Skin.TextOnPlate : Color.FromArgb(226, 206, 170));
-                Color sc = kind == PlateKind.Gold ? Color.FromArgb(250, 220, 150) : Skin.TextShadow;
+                Color sc = kind == PlateKind.Gold ? Color.Empty : Skin.TextShadow;
+                if (kind == PlateKind.Gold)
+                {
+                    Size ts = Skin.Measure(g, text, f);
+                    RectangleF box = new RectangleF((Width - ts.Width) * 0.5f - 1f, (Height - ts.Height) * 0.5f - 1f, ts.Width + 2f, ts.Height + 2f);
+                    Skin.TextPath(g, text, f.SizeInPoints * 96f / 72f, box, Color.FromArgb(255, 252, 238), Color.FromArgb(255, 230, 170),
+                        Color.FromArgb(78, 40, 6), 2.4f, 0);
+                    return;
+                }
                 Skin.ShadowText(g, text, f, ClientRectangle, tc, sc, center);
                 return;
             }
@@ -3226,8 +3327,8 @@ namespace SpeedModLauncher
                 ep.AddEllipse(gem);
                 using (PathGradientBrush pb = new PathGradientBrush(ep))
                 {
-                    pb.CenterColor = _lit ? Color.FromArgb(78, 206, 196) : Color.FromArgb(96, 70, 46);
-                    pb.SurroundColors = new Color[] { _lit ? Color.FromArgb(6, 52, 58) : Color.FromArgb(30, 19, 11) };
+                    pb.CenterColor = _lit ? Color.FromArgb(78, 206, 196) : Color.FromArgb(44, 84, 82);
+                    pb.SurroundColors = new Color[] { _lit ? Color.FromArgb(6, 52, 58) : Color.FromArgb(10, 22, 22) };
                     pb.CenterPoint = new PointF(cx - gemR * 0.15f, cy - gemR * 0.25f);
                     g.FillPath(pb, ep);
                 }
@@ -3237,7 +3338,7 @@ namespace SpeedModLauncher
                 g.DrawEllipse(ip, gem);
             }
             RectangleF hl = new RectangleF(cx - gemR * 0.55f, cy - gemR * 0.88f, gemR * 1.1f, gemR * 0.6f);
-            using (LinearGradientBrush hb = new LinearGradientBrush(hl, Color.FromArgb(_lit ? 80 : 40, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f))
+            using (LinearGradientBrush hb = new LinearGradientBrush(hl, Color.FromArgb(_lit ? 80 : 26, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f))
             {
                 g.FillEllipse(hb, hl);
             }

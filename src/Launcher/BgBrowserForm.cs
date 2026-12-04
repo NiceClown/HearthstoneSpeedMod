@@ -60,6 +60,81 @@ namespace SpeedModLauncher
             PopulateList();
         }
 
+        private Bitmap _backdrop;
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Theme.ApplyWoodTitleBar(this);
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= 0x02000000; // WS_EX_COMPOSITED: no flicker over transparent children
+                return cp;
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (_backdrop != null && _backdrop.Size != ClientSize)
+            {
+                _backdrop.Dispose();
+                _backdrop = null;
+            }
+            Invalidate(true);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            if (ClientSize.Width <= 0 || ClientSize.Height <= 0)
+            {
+                return;
+            }
+            if (_backdrop == null)
+            {
+                // One uniform parchment/leather background, same art as the launcher content area.
+                _backdrop = Skin.NewBitmap(ClientSize.Width, ClientSize.Height);
+                using (Graphics g = Graphics.FromImage(_backdrop))
+                {
+                    Skin.HighQuality(g);
+                    Rectangle full = new Rectangle(0, 0, ClientSize.Width, ClientSize.Height);
+                    Bitmap bg = Skin.Raw("bg_content.jpg");
+                    if (bg != null)
+                    {
+                        float scale = Math.Max(full.Width / (float)bg.Width, full.Height / (float)bg.Height);
+                        float sw = full.Width / scale;
+                        float sh = full.Height / scale;
+                        g.DrawImage(bg, full, new RectangleF((bg.Width - sw) * 0.5f, (bg.Height - sh) * 0.5f, sw, sh), GraphicsUnit.Pixel);
+                    }
+                    else
+                    {
+                        Skin.PaintProcContent(g, full);
+                    }
+                    Skin.InnerShadow(g, full, 10, 170);
+                }
+            }
+            Rectangle r = Rectangle.Intersect(e.ClipRectangle, new Rectangle(Point.Empty, _backdrop.Size));
+            if (r.Width > 0 && r.Height > 0)
+            {
+                e.Graphics.DrawImage(_backdrop, r, r, GraphicsUnit.Pixel);
+            }
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            if (_backdrop != null)
+            {
+                _backdrop.Dispose();
+                _backdrop = null;
+            }
+            base.OnFormClosed(e);
+        }
+
         private void BuildUi()
         {
             int margin = 16;
@@ -82,7 +157,7 @@ namespace SpeedModLauncher
                 btn.Text = names[i];
                 btn.Size = new Size(tabW, 32);
                 btn.Location = new Point(margin + i * (tabW + gap), 14);
-                btn.Font = new Font("Segoe UI Semibold", 8.75f);
+                btn.Font = new Font("Segoe UI Semibold", 9.75f);
                 btn.Click += delegate { SelectTab(idx); };
                 Controls.Add(btn);
                 _tabButtons[i] = btn;
@@ -91,14 +166,14 @@ namespace SpeedModLauncher
             _updateBtn.Text = Loc.T("Обновить базу БГ", "Update BG DB");
             _updateBtn.IconKind = IconKind.Refresh;
             _updateBtn.Style = ButtonStyle.GoldAccent;
-            _updateBtn.Size = new Size(162, 32);
-            _updateBtn.Location = new Point(ClientSize.Width - margin - 162, 14);
+            _updateBtn.Size = new Size(176, 32);
+            _updateBtn.Location = new Point(ClientSize.Width - margin - 176, 14);
             _updateBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _updateBtn.Click += delegate { RunUpdate(); };
             Controls.Add(_updateBtn);
 
             _searchHost.Location = new Point(margin, 56);
-            _searchHost.Size = new Size(340, 28);
+            _searchHost.Size = new Size(340, 30);
             _searchHost.InnerBox.Font = new Font("Segoe UI", 9f);
             _searchHost.InnerBox.TextChanged += delegate { PopulateList(); };
             Controls.Add(_searchHost);
@@ -107,11 +182,11 @@ namespace SpeedModLauncher
             _metaLabel.Size = new Size(width - 354, 20);
             _metaLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _metaLabel.ForeColor = Theme.TextMuted;
-            _metaLabel.BackColor = Theme.Bg;
+            _metaLabel.BackColor = Color.Transparent;
             _metaLabel.AutoEllipsis = true;
             Controls.Add(_metaLabel);
 
-            _progress.Location = new Point(margin, 90);
+            _progress.Location = new Point(margin, 92);
             _progress.Size = new Size(width, 5);
             _progress.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             Controls.Add(_progress);
@@ -149,9 +224,9 @@ namespace SpeedModLauncher
             _detailTitle.Location = new Point(16, 42);
             _detailTitle.Size = new Size(_detailCard.Width - 32, 26);
             _detailTitle.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            _detailTitle.Font = new Font("Segoe UI Semibold", 12.5f);
+            _detailTitle.Font = Skin.Serif(13f);
             _detailTitle.ForeColor = Theme.GoldBright;
-            _detailTitle.BackColor = Theme.CardBg;
+            _detailTitle.BackColor = Color.Transparent;
             _detailTitle.AutoEllipsis = true;
             _detailCard.Controls.Add(_detailTitle);
 
@@ -160,7 +235,7 @@ namespace SpeedModLauncher
             _detailSub.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _detailSub.Font = new Font("Segoe UI", 8.75f);
             _detailSub.ForeColor = Theme.TextMuted;
-            _detailSub.BackColor = Theme.CardBg;
+            _detailSub.BackColor = Color.Transparent;
             _detailSub.AutoEllipsis = true;
             _detailCard.Controls.Add(_detailSub);
 
@@ -338,13 +413,28 @@ namespace SpeedModLauncher
         {
             if (e.Index < 0 || e.Index >= _listBox.Items.Count) return;
             bool sel = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
-            using (SolidBrush br = new SolidBrush(sel ? Theme.Blue : Theme.InputBg))
+            if (sel)
             {
-                e.Graphics.FillRectangle(br, e.Bounds);
+                using (System.Drawing.Drawing2D.LinearGradientBrush br = new System.Drawing.Drawing2D.LinearGradientBrush(
+                    e.Bounds, Color.FromArgb(128, 88, 34), Color.FromArgb(78, 52, 20), 90f))
+                {
+                    e.Graphics.FillRectangle(br, e.Bounds);
+                }
+                using (SolidBrush bar = new SolidBrush(Theme.GoldBright))
+                {
+                    e.Graphics.FillRectangle(bar, e.Bounds.X, e.Bounds.Y + 3, 3, e.Bounds.Height - 6);
+                }
             }
-            Rectangle r = new Rectangle(e.Bounds.X + 8, e.Bounds.Y, Math.Max(10, e.Bounds.Width - 12), e.Bounds.Height);
+            else
+            {
+                using (SolidBrush br = new SolidBrush(e.Index % 2 == 0 ? Theme.InputBg : Color.FromArgb(28, 18, 11)))
+                {
+                    e.Graphics.FillRectangle(br, e.Bounds);
+                }
+            }
+            Rectangle r = new Rectangle(e.Bounds.X + 10, e.Bounds.Y, Math.Max(10, e.Bounds.Width - 14), e.Bounds.Height);
             TextRenderer.DrawText(e.Graphics, _listBox.Items[e.Index].ToString(), Font, r,
-                sel ? Color.White : Theme.TextPrimary,
+                sel ? Color.FromArgb(255, 244, 214) : Theme.TextPrimary,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
         }
 
