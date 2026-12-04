@@ -6,18 +6,18 @@ An independent, open-source animation speed mod and Battlegrounds overlay for He
 
 ## Features
 
-### 1. Chrono-Sidebar Launcher, Animation Speed & Fast Reconnect
-- **Variant 2 Chrono-Sidebar Launcher**: Custom Obsidian / Tavern Gold / Chrono-Teal interface (`4` tabs: Overview, Overlay & Keys, Embedded BG Reference, Diagnostics) with Hearthstone-style runic switches, system tray minimize support, quick speed preset chips (`x1`, `x2`, `x3`, `x5`, `MAX`), and live top-bar status + Reconnect action.
+### 1. Hearthstone-Style Launcher, Animation Speed & Fast Reconnect
+- **Hearthstone-Style Borderless Launcher**: Carved walnut & gold frame with sidebar category mini-icons (`4` tabs: Overview, Overlay & Keys, Embedded BG Reference, Diagnostics), hero **PLAY** button, teal speed medallion, quick speed preset chips (`x1`, `x2`, `x3`, `x5`, `MAX`), system tray minimize support, and live top-bar status + Reconnect action.
 - **Adjustable Speed (`x1` – `x10`)**: Speeds up combat, tavern animations, and card resolution cleanly via `TimeScaleMgr`.
 - **Smart Phase Auto-Speed**: Automatically switches speed by game phase (`Menu` / `Shop` / `Combat` + **Long Combat Ramp** after sustained combat); manual speed changes hold as a temporary override until the next phase transition, controllable from the in-game `AUTO` pill button or the Launcher's **Auto-Speed** controls.
-- **In-Game Draggable Pill Overlay**:
-  - **Mouse wheel** over the speed pill adjusts speed in smooth `±0.25` increments.
+- **In-Game Hearthstone-Styled Speed Capsule** (draggable): Carved walnut & gold bar with amber/blue gem buttons, laurel speed medallion, engraved gold `MAX` and glowing chrono-teal `AUTO` plaques:
+  - **Mouse wheel** over the speed capsule adjusts speed in smooth `±0.25` increments.
   - **`−` / `+`** buttons change speed by the configured step.
-  - **Speed readout** toggles between `x1` and your remembered speed.
+  - **Speed medallion** toggles between `x1` and your remembered speed.
   - **`MAX`** button jumps straight to your configured maximum (`x10` by default).
   - **`REC`** button triggers an instant fast reconnect (`ReconnectToGame()`) while preserving scanned BG opponent boards and combat memory across `F5`.
   - **`BG`** button toggles the Battlegrounds Assistant overlay (`F6`).
-- **In-Game Server Ping & Region Overlay**: Measures live TCP latency (`ms`) to the connected Hearthstone server (`EU` / `US` / `AP`) on a compact pill.
+- **In-Game Server Ping Pill**: Hearthstone-styled compact pill with signal bars measuring live TCP latency (`ms`) to the connected Hearthstone server (`EU` / `US` / `AP`).
 - **Overlay Customization**: Adjust overlay scale (`75%–140%`), opacity (`35%–100%`), lock overlay drag position, and reset saved overlay positions in one click.
 - **Configurable Hotkeys** (`SpeedMod.json` or GUI):
   - `F1`: Slower · `F2`: Faster · `F3`: Reset / Toggle `x1` · `F4`: Max Speed · `F5`: Reconnect · `F6`: Toggle BG Panel.
