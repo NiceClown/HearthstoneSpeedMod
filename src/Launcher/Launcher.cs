@@ -1075,7 +1075,7 @@ namespace SpeedModLauncher
 
             int btnW = 146;
             int updW = 178;
-            StyleLabel(_bgSummaryLabel, _bgTopCard, 18, 44, cardW - 16 - updW - 8 - btnW - 26, 20, 8.75f, Theme.TextMuted);
+            StyleLabel(_bgSummaryLabel, _bgTopCard, 18, 37, cardW - 16 - updW - 8 - btnW - 26, 36, 8.75f, Theme.TextMuted);
 
             _openBgBrowserButton.Style = ButtonStyle.Subtle;
             _openBgBrowserButton.Font = new Font("Segoe UI Semibold", 9.25f);
