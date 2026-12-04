@@ -78,6 +78,16 @@ namespace SpeedModLauncher
         private readonly Label _presetLabel = new Label();
         private readonly RoundButton[] _presetButtons = new RoundButton[5];
         private static readonly float[] PresetValues = new float[] { 1f, 2f, 3f, 5f, -1f };
+        private readonly DarkToggle _autoSpeedToggle = new DarkToggle();
+        private readonly Label _autoPhaseHint = new Label();
+        private readonly Label _autoMenuLabel = new Label();
+        private readonly DarkStepper _autoMenuStepper = new DarkStepper();
+        private readonly Label _autoShopLabel = new Label();
+        private readonly DarkStepper _autoShopStepper = new DarkStepper();
+        private readonly Label _autoCombatLabel = new Label();
+        private readonly DarkStepper _autoCombatStepper = new DarkStepper();
+        private readonly Label _autoRampLabel = new Label();
+        private readonly DarkStepper _autoRampStepper = new DarkStepper();
         private readonly Label _quickSpeedHint = new Label();
         private readonly DarkProgressBar _overviewProgress = new DarkProgressBar();
 
@@ -200,7 +210,7 @@ namespace SpeedModLauncher
             }
 
             ClientSize = new Size(940, 620);
-            MinimumSize = new Size(900, 580);
+            MinimumSize = Size;
             StartPosition = FormStartPosition.CenterScreen;
 
             BuildUi(icon);
@@ -556,21 +566,21 @@ namespace SpeedModLauncher
             _launchButton.Style = ButtonStyle.GoldAccent;
             _launchButton.Font = new Font("Segoe UI Semibold", 10f);
             _launchButton.Location = new Point(margin, actY);
-            _launchButton.Size = new Size(172, 42);
+            _launchButton.Size = new Size(164, 42);
             _launchButton.Click += delegate { DoLaunch(); };
             page.Controls.Add(_launchButton);
 
             _installButton.Style = ButtonStyle.PrimaryBlue;
             _installButton.Font = new Font("Segoe UI Semibold", 9.5f);
-            _installButton.Location = new Point(margin + 180, actY);
-            _installButton.Size = new Size(148, 42);
+            _installButton.Location = new Point(margin + 172, actY);
+            _installButton.Size = new Size(144, 42);
             _installButton.Click += delegate { DoInstall(); };
             page.Controls.Add(_installButton);
 
             _restoreButton.Style = ButtonStyle.Danger;
             _restoreButton.Font = new Font("Segoe UI Semibold", 9.25f);
-            _restoreButton.Location = new Point(margin + 336, actY);
-            _restoreButton.Size = new Size(154, 42);
+            _restoreButton.Location = new Point(margin + 324, actY);
+            _restoreButton.Size = new Size(150, 42);
             _restoreButton.Click += delegate { DoRestore(); };
             page.Controls.Add(_restoreButton);
 
@@ -586,16 +596,16 @@ namespace SpeedModLauncher
             };
             page.Controls.Add(_closeOnLaunchToggle);
 
-            // Card 2: Speed control + quick preset chips
+            // Card 2: Speed control + quick preset chips + smart phase auto-speed
             _speedCard.GoldHeaderAccent = true;
             _speedCard.Location = new Point(margin, 292);
-            _speedCard.Size = new Size(cardW, 198);
+            _speedCard.Size = new Size(cardW, 222);
             _speedCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             page.Controls.Add(_speedCard);
 
             _minusButton.IconKind = IconKind.Minus;
             _minusButton.Style = ButtonStyle.IconCompact;
-            _minusButton.Location = new Point(16, 48);
+            _minusButton.Location = new Point(16, 44);
             _minusButton.Size = new Size(36, 34);
             _minusButton.Click += delegate { AdjustSpeedBy(-(float)_stepStepper.Value); };
             _speedCard.Controls.Add(_minusButton);
@@ -603,7 +613,7 @@ namespace SpeedModLauncher
             _speedSlider.MinValue = 1f;
             _speedSlider.MaxValue = 10f;
             _speedSlider.StepSize = 0.25f;
-            _speedSlider.Location = new Point(60, 48);
+            _speedSlider.Location = new Point(60, 44);
             _speedSlider.Size = new Size(cardW - 60 - 270, 36);
             _speedSlider.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _speedSlider.ValueChanged += delegate { SliderChanged(); };
@@ -612,7 +622,7 @@ namespace SpeedModLauncher
 
             _plusButton.IconKind = IconKind.Plus;
             _plusButton.Style = ButtonStyle.IconCompact;
-            _plusButton.Location = new Point(cardW - 262, 48);
+            _plusButton.Location = new Point(cardW - 262, 44);
             _plusButton.Size = new Size(36, 34);
             _plusButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _plusButton.Click += delegate { AdjustSpeedBy((float)_stepStepper.Value); };
@@ -625,7 +635,7 @@ namespace SpeedModLauncher
             _speedReadout.Font = new Font("Segoe UI Semibold", 11.5f);
             _speedReadout.ForeColor = Theme.GoldBright;
             _speedReadout.Cursor = Cursors.Hand;
-            _speedReadout.Location = new Point(cardW - 218, 48);
+            _speedReadout.Location = new Point(cardW - 218, 44);
             _speedReadout.Size = new Size(74, 34);
             _speedReadout.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _speedReadout.Click += delegate { ToggleSpeedFromLauncher(); };
@@ -633,13 +643,13 @@ namespace SpeedModLauncher
 
             _reconnectButton.IconKind = IconKind.Reconnect;
             _reconnectButton.Style = ButtonStyle.PrimaryBlue;
-            _reconnectButton.Location = new Point(cardW - 136, 48);
+            _reconnectButton.Location = new Point(cardW - 136, 44);
             _reconnectButton.Size = new Size(120, 34);
             _reconnectButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _reconnectButton.Click += delegate { DoLauncherReconnect(); };
             _speedCard.Controls.Add(_reconnectButton);
 
-            _presetLabel.Location = new Point(16, 108);
+            _presetLabel.Location = new Point(16, 95);
             _presetLabel.Size = new Size(76, 20);
             _presetLabel.Font = new Font("Segoe UI", 8.75f);
             _presetLabel.ForeColor = Theme.TextMuted;
@@ -655,8 +665,8 @@ namespace SpeedModLauncher
                 pb.Text = pLabels[i];
                 pb.Style = ButtonStyle.Subtle;
                 pb.Font = new Font("Segoe UI Semibold", 8.75f);
-                pb.Size = new Size(68, 30);
-                pb.Location = new Point(98 + i * 76, 102);
+                pb.Size = new Size(68, 28);
+                pb.Location = new Point(98 + i * 76, 89);
                 pb.Click += delegate
                 {
                     float target = PresetValues[idx] < 0f ? (float)_maxStepper.Value : Math.Min((float)_maxStepper.Value, PresetValues[idx]);
@@ -666,8 +676,32 @@ namespace SpeedModLauncher
                 _presetButtons[i] = pb;
             }
 
-            _quickSpeedHint.Location = new Point(16, 152);
-            _quickSpeedHint.Size = new Size(cardW - 32, 22);
+            _autoSpeedToggle.Location = new Point(16, 127);
+            _autoSpeedToggle.Size = new Size(242, 24);
+            _autoSpeedToggle.CheckedChanged += delegate
+            {
+                UpdateAutoSpeedControlsState();
+                ApplyQuickControlChange();
+            };
+            _speedCard.Controls.Add(_autoSpeedToggle);
+
+            _autoPhaseHint.Location = new Point(264, 130);
+            _autoPhaseHint.Size = new Size(cardW - 280, 18);
+            _autoPhaseHint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _autoPhaseHint.Font = new Font("Segoe UI", 8.25f);
+            _autoPhaseHint.ForeColor = Theme.TextMuted;
+            _autoPhaseHint.BackColor = Theme.CardBg;
+            _autoPhaseHint.UseMnemonic = false;
+            _autoPhaseHint.AutoEllipsis = true;
+            _speedCard.Controls.Add(_autoPhaseHint);
+
+            AddAutoSpeedControl(_autoMenuLabel, _autoMenuStepper, 16, 46, 64, 78, 158, 1m, 10m, 0.5m, 1);
+            AddAutoSpeedControl(_autoShopLabel, _autoShopStepper, 150, 56, 208, 78, 158, 1m, 10m, 0.5m, 1);
+            AddAutoSpeedControl(_autoCombatLabel, _autoCombatStepper, 296, 54, 352, 78, 158, 1m, 10m, 0.5m, 1);
+            AddAutoSpeedControl(_autoRampLabel, _autoRampStepper, 440, 112, 554, 86, 158, 0m, 60m, 5m, 0);
+
+            _quickSpeedHint.Location = new Point(16, 194);
+            _quickSpeedHint.Size = new Size(cardW - 32, 20);
             _quickSpeedHint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _quickSpeedHint.Font = new Font("Segoe UI", 8.5f);
             _quickSpeedHint.ForeColor = Theme.TextMuted;
@@ -676,10 +710,42 @@ namespace SpeedModLauncher
             _quickSpeedHint.AutoEllipsis = true;
             _speedCard.Controls.Add(_quickSpeedHint);
 
-            _overviewProgress.Location = new Point(margin, 506);
+            _overviewProgress.Location = new Point(margin, 522);
             _overviewProgress.Size = new Size(cardW, 6);
             _overviewProgress.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             page.Controls.Add(_overviewProgress);
+        }
+
+        private void AddAutoSpeedControl(Label lbl, DarkStepper st, int lx, int lw, int sx, int sw, int y, decimal min, decimal max, decimal inc, int dec)
+        {
+            lbl.Location = new Point(lx, y + 5);
+            lbl.Size = new Size(lw, 18);
+            lbl.Font = new Font("Segoe UI", 8.5f);
+            lbl.ForeColor = Theme.TextMuted;
+            lbl.BackColor = Theme.CardBg;
+            lbl.UseMnemonic = false;
+            _speedCard.Controls.Add(lbl);
+
+            st.MinValue = min;
+            st.MaxValue = max;
+            st.Increment = inc;
+            st.DecimalPlaces = dec;
+            st.Location = new Point(sx, y);
+            st.Size = new Size(sw, 28);
+            st.ValueChanged += delegate { ApplyQuickControlChange(); };
+            _speedCard.Controls.Add(st);
+        }
+
+        private void UpdateAutoSpeedControlsState()
+        {
+            bool on = _autoSpeedToggle.Checked;
+            _autoPhaseHint.ForeColor = on ? Theme.TealHover : Theme.TextMuted;
+            Color lblColor = on ? Theme.TextPrimary : Theme.TextMuted;
+            _autoMenuLabel.ForeColor = lblColor;
+            _autoShopLabel.ForeColor = lblColor;
+            _autoCombatLabel.ForeColor = lblColor;
+            _autoRampLabel.ForeColor = lblColor;
+            UpdateSpeedReadoutStyle();
         }
 
         private void BuildOverlayKeysPage(Panel page)
@@ -818,6 +884,18 @@ namespace SpeedModLauncher
             _maxStepper.ValueChanged += delegate
             {
                 _speedSlider.MaxValue = (float)_maxStepper.Value;
+                bool prevLoading = _loadingUi;
+                _loadingUi = true;
+                try
+                {
+                    _autoMenuStepper.MaxValue = _maxStepper.Value;
+                    _autoShopStepper.MaxValue = _maxStepper.Value;
+                    _autoCombatStepper.MaxValue = _maxStepper.Value;
+                }
+                finally
+                {
+                    _loadingUi = prevLoading;
+                }
                 UpdateSpeedReadoutStyle();
                 MarkDirty();
             };
@@ -1251,9 +1329,26 @@ namespace SpeedModLauncher
             _toolTip.SetToolTip(_reconnectButton, Loc.T("Быстрое переподключение к матчу с сохранением столов БГ", "Fast match reconnect preserving BG boards"));
             _toolTip.SetToolTip(_headerReconnectButton, Loc.T("Быстрое переподключение к текущему матчу", "Fast reconnect to active match"));
             _presetLabel.Text = Loc.T("Пресеты:", "Presets:");
+            _autoSpeedToggle.Text = Loc.T("Умная авто-скорость (фазы БГ)", "Smart Phase Auto-Speed (BG)");
+            _toolTip.SetToolTip(_autoSpeedToggle, Loc.T(
+                "Автоматически меняет скорость между Меню, Таверной и Боем; ручное изменение держится до следующей фазы",
+                "Automatically switches speed across Menu, Shop, and Combat; manual overrides stay active until the next phase"));
+            _autoPhaseHint.Text = Loc.T(
+                "Ручная скорость держится до следующей фазы",
+                "Manual speed holds until next phase");
+            _autoMenuLabel.Text = Loc.T("Меню", "Menu");
+            _autoShopLabel.Text = Loc.T("Таверна", "Shop");
+            _autoCombatLabel.Text = Loc.T("Бой", "Combat");
+            _autoRampLabel.Text = Loc.T("Разгон через (с)", "Long combat (s)");
+            _toolTip.SetToolTip(_autoMenuStepper, Loc.T("Скорость в главном меню и на выборе героя", "Speed in main menu and hero selection"));
+            _toolTip.SetToolTip(_autoShopStepper, Loc.T("Скорость в фазе покупок (Таверна БГ)", "Speed during Battlegrounds Shop phase"));
+            _toolTip.SetToolTip(_autoCombatStepper, Loc.T("Базовая скорость в фазе боя БГ", "Initial speed during Battlegrounds Combat phase"));
+            _toolTip.SetToolTip(_autoRampStepper, Loc.T(
+                "Через сколько секунд затяжного боя разгоняться до MAX (0 = отключить разгон)",
+                "Ramp combat speed up to MAX after this many seconds (0 = disable ramp)"));
             _quickSpeedHint.Text = Loc.T(
-                "В игре: колесо мыши над плашкой меняет скорость по ±0.25, кнопка MAX — сразу на максимум.",
-                "In-game: mouse wheel over the speed pill steps by ±0.25, MAX jumps straight to max speed.");
+                "В игре: колесо над плашкой ±0.25, кнопка AUTO включает фазы БГ, MAX — максимум.",
+                "In-game: wheel over pill steps ±0.25, AUTO toggles BG phases, MAX jumps to max speed.");
 
             // Page 1
             _overlayCard.Title = Loc.T("Настройки внутриигрового оверлея", "In-Game Overlay Preferences");
@@ -2203,6 +2298,16 @@ namespace SpeedModLauncher
             UpdateSpeedReadoutStyle();
             if (_speedSlider.Value > 1.01f) _rememberedSpeed = _speedSlider.Value;
 
+            _autoMenuStepper.MaxValue = maxDec;
+            _autoShopStepper.MaxValue = maxDec;
+            _autoCombatStepper.MaxValue = maxDec;
+            _autoSpeedToggle.SetCheckedSilent(cfg.AutoSpeed);
+            _autoMenuStepper.SetValueSilent((decimal)cfg.AutoMenuSpeed);
+            _autoShopStepper.SetValueSilent((decimal)cfg.AutoShopSpeed);
+            _autoCombatStepper.SetValueSilent((decimal)cfg.AutoCombatSpeed);
+            _autoRampStepper.SetValueSilent((decimal)Math.Round(cfg.CombatRampSeconds));
+            UpdateAutoSpeedControlsState();
+
             decimal step = (decimal)cfg.Step;
             if (step < _stepStepper.MinValue) step = _stepStepper.MinValue;
             if (step > _stepStepper.MaxValue) step = _stepStepper.MaxValue;
@@ -2247,10 +2352,20 @@ namespace SpeedModLauncher
             _speedReadout.BorderColor = boosted ? Theme.GoldBorder : Theme.InputBorder;
             _speedReadout.FillColor = boosted ? Color.FromArgb(46, 36, 18) : Theme.InputBg;
 
-            _headerSpeedBadge.Text = txt;
-            _headerSpeedBadge.ForeColor = boosted ? Theme.GoldBright : Theme.TextMuted;
-            _headerSpeedBadge.BorderColor = boosted ? Theme.GoldBorder : Theme.InputBorder;
-            _headerSpeedBadge.FillColor = boosted ? Theme.GoldBg : Theme.InputBg;
+            if (_autoSpeedToggle.Checked)
+            {
+                _headerSpeedBadge.Text = "AUTO";
+                _headerSpeedBadge.ForeColor = Theme.TealHover;
+                _headerSpeedBadge.BorderColor = Theme.Teal;
+                _headerSpeedBadge.FillColor = Color.FromArgb(16, 46, 45);
+            }
+            else
+            {
+                _headerSpeedBadge.Text = txt;
+                _headerSpeedBadge.ForeColor = boosted ? Theme.GoldBright : Theme.TextMuted;
+                _headerSpeedBadge.BorderColor = boosted ? Theme.GoldBorder : Theme.InputBorder;
+                _headerSpeedBadge.FillColor = boosted ? Theme.GoldBg : Theme.InputBg;
+            }
 
             float maxVal = (float)_maxStepper.Value;
             for (int i = 0; i < _presetButtons.Length; i++)
@@ -2432,6 +2547,11 @@ namespace SpeedModLauncher
                 config.Speed = _speedSlider.Value;
                 config.Step = (float)_stepStepper.Value;
                 config.MaxSpeed = (float)_maxStepper.Value;
+                config.AutoSpeed = _autoSpeedToggle.Checked;
+                config.AutoMenuSpeed = (float)_autoMenuStepper.Value;
+                config.AutoShopSpeed = (float)_autoShopStepper.Value;
+                config.AutoCombatSpeed = (float)_autoCombatStepper.Value;
+                config.CombatRampSeconds = (float)_autoRampStepper.Value;
                 config.ShowStatus = _showStatusToggle.Checked;
                 config.ShowOverlay = _showOverlayToggle.Checked;
                 config.ShowBgHelper = _showBgHelperToggle.Checked;

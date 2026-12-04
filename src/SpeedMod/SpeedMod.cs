@@ -37,6 +37,192 @@ namespace SpeedMod
         public float OverlayY = 0.015f;
         public float BgPanelX = 0.015f;
         public float BgPanelY = 0.14f;
+        public bool AutoSpeed = false;
+        public float AutoMenuSpeed = 1f;
+        public float AutoShopSpeed = 2f;
+        public float AutoCombatSpeed = 6f;
+        public float CombatRampSeconds = 15f;
+    }
+
+    public enum AutoSpeedPhase
+    {
+        None = 0,
+        Menu = 1,
+        Shop = 2,
+        Combat = 3,
+        CombatRamp = 4
+    }
+
+    public sealed class AutoSpeedResult
+    {
+        public bool Changed;
+        public float TargetSpeed;
+        public AutoSpeedPhase Phase;
+    }
+
+    /// <summary>
+    /// Stateful phase-based auto-speed controller for Battlegrounds.
+    /// Keeps manual overrides active until the next phase change and ramps long combats to MAX.
+    /// </summary>
+    public sealed class AutoSpeedController
+    {
+        private AutoSpeedPhase m_phase;
+        private AutoSpeedPhase m_basePhase;
+        private bool m_manualOverride;
+        private float m_combatStartRealtime = -1f;
+        private float m_lastAppliedTarget = -1f;
+        private readonly AutoSpeedResult m_result = new AutoSpeedResult();
+
+        public AutoSpeedPhase Phase
+        {
+            get { return m_phase; }
+        }
+
+        public bool ManualOverride
+        {
+            get { return m_manualOverride; }
+        }
+
+        public void Reset()
+        {
+            m_phase = AutoSpeedPhase.None;
+            m_basePhase = AutoSpeedPhase.None;
+            m_manualOverride = false;
+            m_combatStartRealtime = -1f;
+            m_lastAppliedTarget = -1f;
+        }
+
+        public void ReapplySettings()
+        {
+            m_manualOverride = false;
+            m_lastAppliedTarget = -1f;
+        }
+
+        public void NotifyManualOverride()
+        {
+            m_manualOverride = true;
+        }
+
+        public AutoSpeedResult Evaluate(
+            bool enabled,
+            bool inBgMatch,
+            bool inHeroPick,
+            bool inShop,
+            bool inCombat,
+            bool isGameOver,
+            bool inReconnectGrace,
+            float nowRealtime,
+            float menuSpeed,
+            float shopSpeed,
+            float combatSpeed,
+            float maxSpeed,
+            float rampSeconds)
+        {
+            m_result.Changed = false;
+            m_result.TargetSpeed = 0f;
+            m_result.Phase = AutoSpeedPhase.None;
+
+            if (!enabled)
+            {
+                Reset();
+                return m_result;
+            }
+
+            AutoSpeedPhase nextBase;
+            if (isGameOver)
+            {
+                nextBase = AutoSpeedPhase.Menu;
+            }
+            else if (!inBgMatch)
+            {
+                if (inReconnectGrace && m_basePhase != AutoSpeedPhase.None)
+                {
+                    // Preserve active speed while reconnecting across temporary !inBgMatch frames.
+                    nextBase = m_basePhase;
+                }
+                else
+                {
+                    nextBase = AutoSpeedPhase.Menu;
+                }
+            }
+            else if (inCombat)
+            {
+                nextBase = AutoSpeedPhase.Combat;
+            }
+            else if (inHeroPick)
+            {
+                nextBase = AutoSpeedPhase.Menu;
+            }
+            else if (inShop)
+            {
+                nextBase = AutoSpeedPhase.Shop;
+            }
+            else if (m_basePhase != AutoSpeedPhase.None)
+            {
+                // Hold last base phase during brief transition frames between shop and combat.
+                nextBase = m_basePhase;
+            }
+            else
+            {
+                nextBase = AutoSpeedPhase.Menu;
+            }
+
+            if (nextBase != m_basePhase)
+            {
+                m_basePhase = nextBase;
+                m_manualOverride = false;
+                m_combatStartRealtime = (nextBase == AutoSpeedPhase.Combat) ? nowRealtime : -1f;
+                m_lastAppliedTarget = -1f;
+            }
+
+            float combatElapsed = 0f;
+            if (m_basePhase == AutoSpeedPhase.Combat && m_combatStartRealtime >= 0f)
+            {
+                combatElapsed = nowRealtime - m_combatStartRealtime;
+                if (combatElapsed < 0f) combatElapsed = 0f;
+            }
+
+            AutoSpeedPhase nextPhase = m_basePhase;
+            float target = menuSpeed;
+            if (m_basePhase == AutoSpeedPhase.Shop)
+            {
+                target = shopSpeed;
+            }
+            else if (m_basePhase == AutoSpeedPhase.Combat)
+            {
+                if (rampSeconds > 0.5f && combatElapsed >= rampSeconds && maxSpeed > combatSpeed + 0.05f)
+                {
+                    nextPhase = AutoSpeedPhase.CombatRamp;
+                    target = maxSpeed;
+                }
+                else
+                {
+                    target = combatSpeed;
+                }
+            }
+
+            if (m_manualOverride)
+            {
+                m_phase = m_basePhase;
+                m_result.Phase = m_phase;
+                return m_result;
+            }
+
+            bool phaseChanged = (nextPhase != m_phase);
+            bool speedChanged = (m_lastAppliedTarget < 0f) || Math.Abs(target - m_lastAppliedTarget) > 0.001f;
+            m_phase = nextPhase;
+
+            m_result.Phase = m_phase;
+            m_result.TargetSpeed = target;
+
+            if (phaseChanged || speedChanged)
+            {
+                m_lastAppliedTarget = target;
+                m_result.Changed = true;
+            }
+
+            return m_result;
+        }
     }
 
     /// <summary>
@@ -70,7 +256,9 @@ namespace SpeedMod
         private static bool s_bgTrackErrorLogged;
 
         private static float s_previousSpeed = 3f;
+        private static float s_activeSpeed = 3f;
         private static float s_lastReconnectRealtime = -100f;
+        private static readonly AutoSpeedController s_autoController = new AutoSpeedController();
 
         private static SpeedModOverlay s_overlay;
 
@@ -92,6 +280,21 @@ namespace SpeedMod
         public static float PreviousSpeed
         {
             get { return s_previousSpeed; }
+        }
+
+        public static float ActiveSpeed
+        {
+            get { return s_activeSpeed > 0f ? s_activeSpeed : (s_settings != null ? s_settings.Speed : 1f); }
+        }
+
+        public static AutoSpeedPhase CurrentAutoPhase
+        {
+            get { return s_autoController.Phase; }
+        }
+
+        public static bool IsAutoManualOverride
+        {
+            get { return s_settings != null && s_settings.AutoSpeed && s_autoController.ManualOverride; }
         }
 
         public static void Tick()
@@ -152,6 +355,14 @@ namespace SpeedMod
 
                 try
                 {
+                    UpdateAutoSpeed(true);
+                }
+                catch
+                {
+                }
+
+                try
+                {
                     NetworkPingTracker.Tick(s_settings.ShowPingOverlay);
                 }
                 catch
@@ -183,10 +394,10 @@ namespace SpeedMod
                 return;
             }
 
-            float snapped = (float)(Math.Round((s_settings.Speed + delta) * 4.0) / 4.0);
+            float snapped = (float)(Math.Round((ActiveSpeed + delta) * 4.0) / 4.0);
             if (snapped < s_settings.MinSpeed) snapped = s_settings.MinSpeed;
             if (snapped > s_settings.MaxSpeed) snapped = s_settings.MaxSpeed;
-            if (Math.Abs(snapped - s_settings.Speed) < 0.0001f)
+            if (Math.Abs(snapped - ActiveSpeed) < 0.0001f)
             {
                 ShowStatus("Speed: x" + FormatSpeed(snapped));
                 return;
@@ -197,8 +408,40 @@ namespace SpeedMod
                 s_previousSpeed = snapped;
             }
 
-            ApplySpeed(snapped, true);
+            ApplyManualSpeed(snapped, null);
+        }
+
+        public static void ToggleAutoSpeed()
+        {
+            if (s_settings == null)
+            {
+                return;
+            }
+
+            s_settings.AutoSpeed = !s_settings.AutoSpeed;
             SaveSettings();
+            s_autoController.Reset();
+            ApplyAutoSpeedModeChange();
+        }
+
+        private static void ApplyAutoSpeedModeChange()
+        {
+            if (s_settings == null)
+            {
+                return;
+            }
+
+            if (s_settings.AutoSpeed)
+            {
+                if (!UpdateAutoSpeed(true))
+                {
+                    ShowStatus(Loc("Авто-скорость: ВКЛ", "Auto-Speed: ON"));
+                }
+            }
+            else
+            {
+                ApplyRuntimeSpeed(s_settings.Speed, Loc("Авто-скорость: ВЫКЛ (x", "Auto-Speed: OFF (x") + FormatSpeed(s_settings.Speed) + ")");
+            }
         }
 
         public static void SetMaxSpeed()
@@ -248,13 +491,12 @@ namespace SpeedMod
                 return;
             }
 
-            if (s_settings.Speed > s_settings.MinSpeed + 0.001f)
+            float cur = ActiveSpeed;
+            if (cur > s_settings.MinSpeed + 0.001f)
             {
-                s_previousSpeed = s_settings.Speed;
-                ApplySpeed(s_settings.MinSpeed, false);
-                SaveSettings();
-                ShowStatus("Speed: x" + FormatSpeed(s_settings.MinSpeed) +
-                    " (F3 -> x" + FormatSpeed(s_previousSpeed) + ")");
+                s_previousSpeed = cur;
+                ApplyManualSpeed(s_settings.MinSpeed,
+                    "Speed: x" + FormatSpeed(s_settings.MinSpeed) + " (F3 -> x" + FormatSpeed(s_previousSpeed) + ")");
             }
             else if (s_previousSpeed > s_settings.MinSpeed + 0.001f)
             {
@@ -263,8 +505,7 @@ namespace SpeedMod
                 {
                     target = s_settings.MaxSpeed;
                 }
-                ApplySpeed(target, true);
-                SaveSettings();
+                ApplyManualSpeed(target, null);
             }
             else
             {
@@ -334,10 +575,17 @@ namespace SpeedMod
                     Debug.LogWarning("[SpeedMod] BG init failed: " + bgEx.Message);
                 }
                 ResolveTimeScaleManager();
-                ApplySpeed(s_settings.Speed, false);
+                s_activeSpeed = s_settings.Speed;
+                ApplyRuntimeSpeed(s_activeSpeed, null);
+                if (s_settings.AutoSpeed)
+                {
+                    s_autoController.Reset();
+                    UpdateAutoSpeed(false);
+                }
                 s_configStamp = GetConfigStamp();
                 EnsureOverlay();
-                Debug.Log("[SpeedMod] Initialized. speed=" + FormatSpeed(s_settings.Speed) +
+                Debug.Log("[SpeedMod] Initialized. speed=" + FormatSpeed(ActiveSpeed) +
+                          ", auto=" + (s_settings.AutoSpeed ? "on" : "off") +
                           ", keys=" + FormatKeysSummary() + ", config=" + s_configPath);
             }
             catch (Exception ex)
@@ -383,6 +631,37 @@ namespace SpeedMod
             }
         }
 
+        private static bool FloatDiffers(float a, float b)
+        {
+            return Math.Abs(a - b) > 0.0001f;
+        }
+
+        private static bool HasNonSpeedSettingsChanged(SpeedModSettings prev, SpeedModSettings next)
+        {
+            return FloatDiffers(prev.Step, next.Step) ||
+                   FloatDiffers(prev.MinSpeed, next.MinSpeed) ||
+                   FloatDiffers(prev.MaxSpeed, next.MaxSpeed) ||
+                   !string.Equals(prev.KeySpeedDown, next.KeySpeedDown, StringComparison.OrdinalIgnoreCase) ||
+                   !string.Equals(prev.KeySpeedUp, next.KeySpeedUp, StringComparison.OrdinalIgnoreCase) ||
+                   !string.Equals(prev.KeyReset, next.KeyReset, StringComparison.OrdinalIgnoreCase) ||
+                   !string.Equals(prev.KeyMax, next.KeyMax, StringComparison.OrdinalIgnoreCase) ||
+                   !string.Equals(prev.KeyReconnect, next.KeyReconnect, StringComparison.OrdinalIgnoreCase) ||
+                   !string.Equals(prev.KeyBgPanel, next.KeyBgPanel, StringComparison.OrdinalIgnoreCase) ||
+                   prev.ShowStatus != next.ShowStatus ||
+                   prev.ShowOverlay != next.ShowOverlay ||
+                   prev.ShowBgHelper != next.ShowBgHelper ||
+                   prev.LockOverlayPosition != next.LockOverlayPosition ||
+                   FloatDiffers(prev.OverlayOpacity, next.OverlayOpacity) ||
+                   FloatDiffers(prev.OverlayScale, next.OverlayScale) ||
+                   prev.ShowOpponentMemory != next.ShowOpponentMemory ||
+                   prev.ShowPingOverlay != next.ShowPingOverlay ||
+                   !string.Equals(prev.Language, next.Language, StringComparison.OrdinalIgnoreCase) ||
+                   FloatDiffers(prev.OverlayX, next.OverlayX) ||
+                   FloatDiffers(prev.OverlayY, next.OverlayY) ||
+                   FloatDiffers(prev.BgPanelX, next.BgPanelX) ||
+                   FloatDiffers(prev.BgPanelY, next.BgPanelY);
+        }
+
         /// <summary>
         /// Lets the user edit SpeedMod.json while the game is running.
         /// </summary>
@@ -408,7 +687,17 @@ namespace SpeedMod
 
             ClampSettings(reloaded);
 
-            bool speedChanged = Math.Abs(reloaded.Speed - s_settings.Speed) > 0.0001f;
+            SpeedModSettings prev = s_settings;
+            bool autoToggled = reloaded.AutoSpeed != prev.AutoSpeed;
+            bool autoParamsChanged = !autoToggled && reloaded.AutoSpeed && (
+                FloatDiffers(reloaded.AutoMenuSpeed, prev.AutoMenuSpeed) ||
+                FloatDiffers(reloaded.AutoShopSpeed, prev.AutoShopSpeed) ||
+                FloatDiffers(reloaded.AutoCombatSpeed, prev.AutoCombatSpeed) ||
+                FloatDiffers(reloaded.CombatRampSeconds, prev.CombatRampSeconds) ||
+                FloatDiffers(reloaded.MaxSpeed, prev.MaxSpeed));
+            bool speedChanged = FloatDiffers(reloaded.Speed, prev.Speed);
+            bool nonSpeedOtherChanged = HasNonSpeedSettingsChanged(prev, reloaded);
+
             s_settings = reloaded;
             RefreshCachedKeys();
 
@@ -417,12 +706,31 @@ namespace SpeedMod
                 s_previousSpeed = s_settings.Speed;
             }
 
-            if (speedChanged)
+            if (autoToggled)
             {
-                ApplySpeed(s_settings.Speed, true);
+                s_autoController.Reset();
+                ApplyAutoSpeedModeChange();
+            }
+            else if (autoParamsChanged)
+            {
+                s_autoController.ReapplySettings();
+                UpdateAutoSpeed(true);
+            }
+            else if (speedChanged || (!nonSpeedOtherChanged && s_settings.AutoSpeed && Math.Abs(ActiveSpeed - s_settings.Speed) > 0.05f))
+            {
+                if (s_settings.AutoSpeed)
+                {
+                    s_autoController.NotifyManualOverride();
+                    ApplyRuntimeSpeed(s_settings.Speed, "Speed: x" + FormatSpeed(s_settings.Speed) + Loc(" (ручн.)", " (manual)"));
+                }
+                else
+                {
+                    ApplyRuntimeSpeed(s_settings.Speed, "Speed: x" + FormatSpeed(s_settings.Speed));
+                }
             }
 
-            Debug.Log("[SpeedMod] Config reloaded from disk. speed=" + FormatSpeed(s_settings.Speed) +
+            Debug.Log("[SpeedMod] Config reloaded from disk. speed=" + FormatSpeed(ActiveSpeed) +
+                      ", auto=" + (s_settings.AutoSpeed ? "on" : "off") +
                       ", keys=" + FormatKeysSummary());
         }
 
@@ -545,6 +853,26 @@ namespace SpeedMod
                 {
                     result.Language = "auto";
                 }
+                if (json.IndexOf("\"AutoSpeed\"", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    result.AutoSpeed = false;
+                }
+                if (json.IndexOf("\"AutoMenuSpeed\"", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    result.AutoMenuSpeed = 1f;
+                }
+                if (json.IndexOf("\"AutoShopSpeed\"", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    result.AutoShopSpeed = 2f;
+                }
+                if (json.IndexOf("\"AutoCombatSpeed\"", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    result.AutoCombatSpeed = 6f;
+                }
+                if (json.IndexOf("\"CombatRampSeconds\"", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    result.CombatRampSeconds = 15f;
+                }
             }
 
             return result;
@@ -577,6 +905,15 @@ namespace SpeedMod
 
             if (s.Speed < s.MinSpeed) s.Speed = s.MinSpeed;
             if (s.Speed > s.MaxSpeed) s.Speed = s.MaxSpeed;
+
+            if (s.AutoMenuSpeed < s.MinSpeed) s.AutoMenuSpeed = s.MinSpeed;
+            if (s.AutoMenuSpeed > s.MaxSpeed) s.AutoMenuSpeed = s.MaxSpeed;
+            if (s.AutoShopSpeed < s.MinSpeed) s.AutoShopSpeed = s.MinSpeed;
+            if (s.AutoShopSpeed > s.MaxSpeed) s.AutoShopSpeed = s.MaxSpeed;
+            if (s.AutoCombatSpeed < s.MinSpeed) s.AutoCombatSpeed = s.MinSpeed;
+            if (s.AutoCombatSpeed > s.MaxSpeed) s.AutoCombatSpeed = s.MaxSpeed;
+            if (s.CombatRampSeconds < 0f) s.CombatRampSeconds = 0f;
+            if (s.CombatRampSeconds > 60f) s.CombatRampSeconds = 60f;
 
             if (s.OverlayOpacity < 0.35f) s.OverlayOpacity = 0.35f;
             if (s.OverlayOpacity > 1.0f) s.OverlayOpacity = 1.0f;
@@ -682,10 +1019,11 @@ namespace SpeedMod
                     return;
                 }
 
+                float target = ActiveSpeed;
                 float value = (float)current;
-                if (value < s_settings.Speed - 0.001f)
+                if (value < target - 0.001f)
                 {
-                    s_setMultiplier.Invoke(s_timeScaleMgr, new object[] { s_settings.Speed });
+                    s_setMultiplier.Invoke(s_timeScaleMgr, new object[] { target });
                 }
             }
             catch
@@ -898,6 +1236,7 @@ namespace SpeedMod
                 object result = reconnect.Invoke(mgr, null);
                 if (result is bool && (bool)result)
                 {
+                    BgGameTracker.NotifyReconnectRequested();
                     ShowStatus("Reconnecting...");
                     return true;
                 }
@@ -926,12 +1265,13 @@ namespace SpeedMod
 
         private static void ChangeSpeed(float delta, bool absolute, float value)
         {
-            float next = absolute ? value : s_settings.Speed + delta;
+            float current = ActiveSpeed;
+            float next = absolute ? value : current + delta;
 
             if (next < s_settings.MinSpeed) next = s_settings.MinSpeed;
             if (next > s_settings.MaxSpeed) next = s_settings.MaxSpeed;
 
-            if (!absolute && Math.Abs(next - s_settings.Speed) < 0.0001f)
+            if (!absolute && Math.Abs(next - current) < 0.0001f)
             {
                 ShowStatus("Speed: x" + FormatSpeed(next));
                 return;
@@ -942,13 +1282,91 @@ namespace SpeedMod
                 s_previousSpeed = next;
             }
 
-            ApplySpeed(next, true);
+            ApplyManualSpeed(next, null);
+        }
+
+        private static void ApplyManualSpeed(float next, string customStatus)
+        {
+            if (s_settings != null && s_settings.AutoSpeed)
+            {
+                s_autoController.NotifyManualOverride();
+                string msg = !string.IsNullOrEmpty(customStatus)
+                    ? (customStatus + Loc(" [ручн.]", " [manual]"))
+                    : ("Speed: x" + FormatSpeed(next) + Loc(" (ручн.)", " (manual)"));
+                ApplyRuntimeSpeed(next, msg);
+                return;
+            }
+
+            if (s_settings != null)
+            {
+                s_settings.Speed = next;
+            }
+            string status = !string.IsNullOrEmpty(customStatus) ? customStatus : ("Speed: x" + FormatSpeed(next));
+            ApplyRuntimeSpeed(next, status);
             SaveSettings();
         }
 
-        private static void ApplySpeed(float speed, bool showStatus)
+        private static bool UpdateAutoSpeed(bool showToast)
         {
-            s_settings.Speed = speed;
+            if (s_settings == null || !s_settings.AutoSpeed)
+            {
+                return false;
+            }
+
+            AutoSpeedResult res = s_autoController.Evaluate(
+                true,
+                BgGameTracker.InBgMatch,
+                BgGameTracker.InHeroPick,
+                BgGameTracker.InShop,
+                BgGameTracker.InCombat,
+                BgGameTracker.IsGameOver,
+                BgGameTracker.IsInAutoSpeedReconnectGrace,
+                Time.realtimeSinceStartup,
+                s_settings.AutoMenuSpeed,
+                s_settings.AutoShopSpeed,
+                s_settings.AutoCombatSpeed,
+                s_settings.MaxSpeed,
+                s_settings.CombatRampSeconds);
+
+            if (!res.Changed)
+            {
+                return false;
+            }
+
+            string toast = null;
+            if (showToast)
+            {
+                if (res.Phase == AutoSpeedPhase.CombatRamp)
+                {
+                    toast = Loc("Авто: Затяжной бой -> x", "Auto: Long combat -> x") + FormatSpeed(res.TargetSpeed);
+                }
+                else if (res.Phase == AutoSpeedPhase.Combat)
+                {
+                    toast = Loc("Авто: Бой -> x", "Auto: Combat -> x") + FormatSpeed(res.TargetSpeed);
+                }
+                else if (res.Phase == AutoSpeedPhase.Shop)
+                {
+                    toast = Loc("Авто: Таверна -> x", "Auto: Shop -> x") + FormatSpeed(res.TargetSpeed);
+                }
+                else
+                {
+                    toast = Loc("Авто: Меню -> x", "Auto: Menu -> x") + FormatSpeed(res.TargetSpeed);
+                }
+            }
+
+            ApplyRuntimeSpeed(res.TargetSpeed, toast);
+            Debug.Log("[SpeedMod] AutoSpeed phase=" + res.Phase.ToString() + " -> x" + FormatSpeed(res.TargetSpeed));
+            return true;
+        }
+
+        private static void ApplyRuntimeSpeed(float speed, string statusMessage)
+        {
+            s_activeSpeed = speed;
+
+            if (s_timeScaleMgr == null || s_setMultiplier == null)
+            {
+                ResolveTimeScaleManager();
+            }
 
             if (s_timeScaleMgr != null && s_setMultiplier != null)
             {
@@ -961,25 +1379,10 @@ namespace SpeedMod
                     Debug.LogError("[SpeedMod] Could not apply speed: " + ex);
                 }
             }
-            else
-            {
-                ResolveTimeScaleManager();
-                if (s_timeScaleMgr != null && s_setMultiplier != null)
-                {
-                    try
-                    {
-                        s_setMultiplier.Invoke(s_timeScaleMgr, new object[] { speed });
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.LogError("[SpeedMod] Could not apply speed: " + ex);
-                    }
-                }
-            }
 
-            if (showStatus)
+            if (!string.IsNullOrEmpty(statusMessage))
             {
-                ShowStatus("Speed: x" + FormatSpeed(speed));
+                ShowStatus(statusMessage);
             }
         }
 
@@ -1118,7 +1521,7 @@ namespace SpeedMod
             m_lastRealtime = now;
 
             bool showBgBtn = settings.ShowBgHelper;
-            float barW = Mathf.Round((showBgBtn ? 292f : 254f) * scale);
+            float barW = Mathf.Round((showBgBtn ? 338f : 300f) * scale);
             float barH = Mathf.Round(34f * scale);
 
             float maxX = Mathf.Max(4f, Screen.width - barW - 4f);
@@ -1137,6 +1540,7 @@ namespace SpeedMod
             float stepW = Mathf.Round(28f * scale);
             float speedW = Mathf.Round(52f * scale);
             float maxBtnW = Mathf.Round(38f * scale);
+            float autoBtnW = Mathf.Round(42f * scale);
             float divW = Mathf.Round(1f * scale);
             float recW = Mathf.Round(34f * scale);
             float bgW = Mathf.Round(34f * scale);
@@ -1151,7 +1555,9 @@ namespace SpeedMod
             Rect plusRect = new Rect(curX, btnY, stepW, btnH);
             curX += stepW + gap;
             Rect maxRect = new Rect(curX, btnY, maxBtnW, btnH);
-            curX += maxBtnW + Mathf.Round(6f * scale);
+            curX += maxBtnW + gap;
+            Rect autoRect = new Rect(curX, btnY, autoBtnW, btnH);
+            curX += autoBtnW + Mathf.Round(6f * scale);
             Rect divRect = new Rect(curX, posY + Mathf.Round(7f * scale), divW, barH - Mathf.Round(14f * scale));
             curX += divW + Mathf.Round(6f * scale);
             Rect recRect = new Rect(curX, btnY, recW, btnH);
@@ -1228,6 +1634,10 @@ namespace SpeedMod
                     {
                         ModEntry.SetMaxSpeed();
                     }
+                    else if (autoRect.Contains(mouse))
+                    {
+                        ModEntry.ToggleAutoSpeed();
+                    }
                     else if (speedRect.Contains(mouse))
                     {
                         ModEntry.ToggleResetSpeed();
@@ -1257,14 +1667,16 @@ namespace SpeedMod
                     : new Color(0.84f, 0.72f, 0.48f, m_alpha * 0.78f);
                 DrawCenteredIcon(gripRect, m_iconGrip, Mathf.Round(12f * scale));
 
+                float curSpeed = ModEntry.ActiveSpeed;
+
                 // Minus button
-                bool canDec = settings.Speed > settings.MinSpeed + 0.001f;
+                bool canDec = curSpeed > settings.MinSpeed + 0.001f;
                 DrawStepButton(minusRect, m_iconMinus, canDec, m_mouseDown && !m_dragging, mouse, scale);
 
                 // Speed readout badge
                 bool hoverSpeed = !m_dragging && speedRect.Contains(mouse);
                 m_speedStyle.fontSize = Mathf.RoundToInt(13f * scale);
-                m_speedStyle.normal.textColor = settings.Speed > settings.MinSpeed + 0.001f
+                m_speedStyle.normal.textColor = curSpeed > settings.MinSpeed + 0.001f
                     ? (hoverSpeed ? new Color(1f, 0.90f, 0.62f, m_alpha) : new Color(0.95f, 0.80f, 0.46f, m_alpha))
                     : (hoverSpeed ? new Color(0.95f, 0.92f, 0.88f, m_alpha) : new Color(0.68f, 0.63f, 0.56f, m_alpha));
                 GUI.color = new Color(1f, 1f, 1f, m_alpha);
@@ -1272,14 +1684,14 @@ namespace SpeedMod
                 {
                     GUI.DrawTexture(speedRect, m_btnHover, ScaleMode.StretchToFill, true);
                 }
-                GUI.Label(speedRect, "x" + ModEntry.FormatSpeed(settings.Speed), m_speedStyle);
+                GUI.Label(speedRect, "x" + ModEntry.FormatSpeed(curSpeed), m_speedStyle);
 
                 // Plus button
-                bool canInc = settings.Speed < settings.MaxSpeed - 0.001f;
+                bool canInc = curSpeed < settings.MaxSpeed - 0.001f;
                 DrawStepButton(plusRect, m_iconPlus, canInc, m_mouseDown && !m_dragging, mouse, scale);
 
                 // MAX speed button
-                bool atMax = settings.Speed >= settings.MaxSpeed - 0.001f;
+                bool atMax = curSpeed >= settings.MaxSpeed - 0.001f;
                 bool maxHovered = !m_dragging && maxRect.Contains(mouse);
                 Texture2D maxBg = atMax ? m_btnAmber : (maxHovered ? m_btnHover : m_btnNormal);
                 GUI.color = new Color(1f, 1f, 1f, m_alpha);
@@ -1289,6 +1701,29 @@ namespace SpeedMod
                     ? new Color(1f, 0.92f, 0.62f, m_alpha)
                     : (maxHovered ? Color.white : new Color(0.90f, 0.78f, 0.52f, m_alpha));
                 GUI.Label(maxRect, "MAX", m_speedStyle);
+
+                // AUTO phase-speed toggle button
+                bool autoOn = settings.AutoSpeed;
+                bool autoOverridden = ModEntry.IsAutoManualOverride;
+                AutoSpeedPhase autoPhase = ModEntry.CurrentAutoPhase;
+                bool autoRamp = autoOn && !autoOverridden && autoPhase == AutoSpeedPhase.CombatRamp;
+                bool autoHovered = !m_dragging && autoRect.Contains(mouse);
+                Texture2D autoBg = autoRamp
+                    ? m_btnAmber
+                    : (autoOn && !autoOverridden
+                        ? (autoHovered ? m_btnBlueHover : m_btnBlueNormal)
+                        : (autoHovered ? m_btnHover : m_btnNormal));
+                GUI.color = new Color(1f, 1f, 1f, m_alpha);
+                GUI.DrawTexture(autoRect, autoBg, ScaleMode.StretchToFill, true);
+                m_speedStyle.fontSize = Mathf.RoundToInt(9.5f * scale);
+                m_speedStyle.normal.textColor = autoRamp
+                    ? new Color(1f, 0.92f, 0.62f, m_alpha)
+                    : (autoOn && !autoOverridden
+                        ? new Color(0.94f, 0.99f, 1f, m_alpha)
+                        : (autoOn && autoOverridden
+                            ? new Color(0.98f, 0.80f, 0.42f, m_alpha)
+                            : (autoHovered ? Color.white : new Color(0.76f, 0.72f, 0.65f, m_alpha))));
+                GUI.Label(autoRect, autoOverridden ? "AUTO*" : "AUTO", m_speedStyle);
 
                 // Subtle vertical divider
                 GUI.color = new Color(1f, 1f, 1f, m_alpha * 0.45f);
@@ -1325,6 +1760,28 @@ namespace SpeedMod
                     if (minusRect.Contains(mouse)) tip = ModEntry.Loc("Медленнее (−шаг, колёсико −0.25)", "Slower (−step, wheel −0.25)");
                     else if (plusRect.Contains(mouse)) tip = ModEntry.Loc("Быстрее (+шаг, колёсико +0.25)", "Faster (+step, wheel +0.25)");
                     else if (maxRect.Contains(mouse)) tip = ModEntry.Loc("Максимум (x", "Max speed (x") + ModEntry.FormatSpeed(settings.MaxSpeed) + ")";
+                    else if (autoRect.Contains(mouse))
+                    {
+                        if (!settings.AutoSpeed)
+                        {
+                            tip = ModEntry.Loc("Авто-скорость: ВЫКЛ · Меню x", "Auto-Speed: OFF · Menu x") +
+                                  ModEntry.FormatSpeed(settings.AutoMenuSpeed) +
+                                  ModEntry.Loc(" · Таверна x", " · Shop x") +
+                                  ModEntry.FormatSpeed(settings.AutoShopSpeed) +
+                                  ModEntry.Loc(" · Бой x", " · Combat x") +
+                                  ModEntry.FormatSpeed(settings.AutoCombatSpeed);
+                        }
+                        else
+                        {
+                            string phaseName;
+                            if (autoOverridden) phaseName = ModEntry.Loc("Ручн. до след. фазы", "Manual until next phase");
+                            else if (autoPhase == AutoSpeedPhase.CombatRamp) phaseName = ModEntry.Loc("Разгон боя", "Combat Ramp");
+                            else if (autoPhase == AutoSpeedPhase.Combat) phaseName = ModEntry.Loc("Бой", "Combat");
+                            else if (autoPhase == AutoSpeedPhase.Shop) phaseName = ModEntry.Loc("Таверна", "Shop");
+                            else phaseName = ModEntry.Loc("Меню", "Menu");
+                            tip = ModEntry.Loc("Авто-скорость: ВКЛ · ", "Auto-Speed: ON · ") + phaseName;
+                        }
+                    }
                     else if (speedRect.Contains(mouse)) tip = ModEntry.Loc("Сброс x1 / возврат · колёсико ±0.25", "Reset x1 / toggle · wheel ±0.25");
                     else if (recRect.Contains(mouse)) tip = cd > 0f
                         ? (ModEntry.Loc("Подождите ", "Wait ") + cd.ToString("0.0") + ModEntry.Loc(" с", "s"))

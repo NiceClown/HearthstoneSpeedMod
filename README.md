@@ -9,6 +9,7 @@ An independent, open-source animation speed mod and Battlegrounds overlay for He
 ### 1. Chrono-Sidebar Launcher, Animation Speed & Fast Reconnect
 - **Variant 2 Chrono-Sidebar Launcher**: Custom Obsidian / Tavern Gold / Chrono-Teal interface (`4` tabs: Overview, Overlay & Keys, Embedded BG Reference, Diagnostics) with Hearthstone-style runic switches, system tray minimize support, quick speed preset chips (`x1`, `x2`, `x3`, `x5`, `MAX`), and live top-bar status + Reconnect action.
 - **Adjustable Speed (`x1` – `x10`)**: Speeds up combat, tavern animations, and card resolution cleanly via `TimeScaleMgr`.
+- **Smart Phase Auto-Speed**: Automatically switches speed by game phase (`Menu` / `Shop` / `Combat` + **Long Combat Ramp** after sustained combat); manual speed changes hold as a temporary override until the next phase transition, controllable from the in-game `AUTO` pill button or the Launcher's **Auto-Speed** controls.
 - **In-Game Draggable Pill Overlay**:
   - **Mouse wheel** over the speed pill adjusts speed in smooth `±0.25` increments.
   - **`−` / `+`** buttons change speed by the configured step.

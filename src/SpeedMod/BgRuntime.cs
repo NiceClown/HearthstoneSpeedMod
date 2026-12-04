@@ -727,6 +727,7 @@ namespace SpeedMod
         private static MethodInfo s_defLoaderGetCardDefStr;
         private static MethodInfo s_dispGetCardDef;
         private static MethodInfo s_cardDefGetPortrait3;
+        private static MethodInfo s_cardDefGetPortrait4;
         private static object s_tagPremiumNormal;
         private static PropertyInfo s_assetProp;
 
@@ -782,7 +783,8 @@ namespace SpeedMod
             }
 
             EnsureReflection();
-            if (s_defLoaderGet == null || s_defLoaderGetCardDefStr == null || s_dispGetCardDef == null || s_cardDefGetPortrait3 == null)
+            if (s_defLoaderGet == null || s_defLoaderGetCardDefStr == null || s_dispGetCardDef == null ||
+                (s_cardDefGetPortrait4 == null && s_cardDefGetPortrait3 == null))
             {
                 return null;
             }
@@ -802,7 +804,9 @@ namespace SpeedMod
                     return null;
                 }
 
-                object assetHandle = s_cardDefGetPortrait3.Invoke(cardDef, new object[] { s_tagPremiumNormal, false, false });
+                object assetHandle = s_cardDefGetPortrait4 != null
+                    ? s_cardDefGetPortrait4.Invoke(cardDef, new object[] { s_tagPremiumNormal, 0, true, false })
+                    : s_cardDefGetPortrait3.Invoke(cardDef, new object[] { s_tagPremiumNormal, false, false });
                 if (assetHandle == null)
                 {
                     StoreTexture(cardId, null);
@@ -888,11 +892,21 @@ namespace SpeedMod
                     MethodInfo m = methods[i];
                     if (m.Name != "GetPortraitTexture") continue;
                     ParameterInfo[] ps = m.GetParameters();
-                    if (ps.Length == 3 && ps[1].ParameterType == typeof(bool) && ps[2].ParameterType == typeof(bool))
+                    if (ps.Length == 4 && ps[1].ParameterType == typeof(int) && ps[2].ParameterType == typeof(bool) && ps[3].ParameterType == typeof(bool))
+                    {
+                        s_cardDefGetPortrait4 = m;
+                        if (s_tagPremiumNormal == null)
+                        {
+                            s_tagPremiumNormal = ps[0].ParameterType.IsEnum ? Enum.ToObject(ps[0].ParameterType, 0) : (object)0;
+                        }
+                    }
+                    else if (ps.Length == 3 && ps[1].ParameterType == typeof(bool) && ps[2].ParameterType == typeof(bool))
                     {
                         s_cardDefGetPortrait3 = m;
-                        s_tagPremiumNormal = ps[0].ParameterType.IsEnum ? Enum.ToObject(ps[0].ParameterType, 0) : (object)0;
-                        break;
+                        if (s_tagPremiumNormal == null)
+                        {
+                            s_tagPremiumNormal = ps[0].ParameterType.IsEnum ? Enum.ToObject(ps[0].ParameterType, 0) : (object)0;
+                        }
                     }
                 }
             }
@@ -960,6 +974,8 @@ namespace SpeedMod
         public static int Turn;
         public static bool InCombat;
         public static bool InShop;
+        public static bool InHeroPick;
+        public static bool IsGameOver;
         public static int LocalPlayerId;
         public static string LocalHeroCardId;
         public static string LocalHeroNameRu;
@@ -981,6 +997,7 @@ namespace SpeedMod
         public static readonly List<string> LastKnownLocalBoard = new List<string>();
 
         private static float s_reconnectGraceUntil;
+        private static float s_autoSpeedReconnectUntil;
         private static string s_savedLocalHero;
         private static readonly List<string> s_savedLobbyHeroes = new List<string>();
         private static readonly Dictionary<int, BgOpponentBoardSnapshot> s_savedBoards = new Dictionary<int, BgOpponentBoardSnapshot>();
@@ -1004,15 +1021,26 @@ namespace SpeedMod
         private static MethodInfo s_getRaces;
         private static MethodInfo s_getAnomaly;
         private static MethodInfo s_getLocalPlayerId;
+        private static MethodInfo s_getOpposingSidePlayer;
         private static MethodInfo s_getEntityMap;
         private static MethodInfo s_getFriendlyChoices;
         private static MethodInfo s_getEntityById;
         private static MethodInfo s_isMulliganPhase;
+        private static MethodInfo s_isGameOverNowOrPending;
+        private static MethodInfo s_sceneMgrGet;
+        private static MethodInfo s_sceneMgrGetMode;
+
+        private static MethodInfo s_playerGetHero;
+        private static MethodInfo s_playerGetHeroCard;
+        private static MethodInfo s_playerGetBattlefieldZone;
+        private static MethodInfo s_zoneGetCards;
 
         private static MethodInfo s_mmGet;
         private static MethodInfo s_mmIsActive;
         private static MethodInfo s_mmGetStartingCards;
         private static MethodInfo s_cardGetEntity;
+        private static MethodInfo s_cardIsShown;
+        private static MethodInfo s_cardGetZone;
         private static PropertyInfo s_ecEntitiesProp;
 
         private static MethodInfo s_isInCombat;
@@ -1055,9 +1083,16 @@ namespace SpeedMod
         private static int s_maxTurnSeen;
         private static bool s_trackerErrorLogged;
 
+        public static bool IsInAutoSpeedReconnectGrace
+        {
+            get { return Time.realtimeSinceStartup < s_autoSpeedReconnectUntil; }
+        }
+
         public static void NotifyReconnectRequested()
         {
-            s_reconnectGraceUntil = Time.realtimeSinceStartup + 90f;
+            float now = Time.realtimeSinceStartup;
+            s_reconnectGraceUntil = now + 90f;
+            s_autoSpeedReconnectUntil = now + 12f;
             SaveReconnectSnapshot();
         }
 
@@ -1185,12 +1220,24 @@ namespace SpeedMod
                         ResetMatchState();
                     }
                     InBgMatch = false;
+                    InCombat = false;
+                    InShop = false;
+                    InHeroPick = false;
+                    IsGameOver = false;
+                    if (IsInNonGameplayScene())
+                    {
+                        s_autoSpeedReconnectUntil = 0f;
+                    }
                     return;
                 }
 
                 object gs = s_gameStateGet != null ? s_gameStateGet.Invoke(null, null) : null;
                 if (gs == null)
                 {
+                    if (IsInNonGameplayScene())
+                    {
+                        s_autoSpeedReconnectUntil = 0f;
+                    }
                     return;
                 }
 
@@ -1198,6 +1245,12 @@ namespace SpeedMod
                 {
                     ResetMatchState();
                     InBgMatch = true;
+                }
+
+                IsGameOver = s_isGameOverNowOrPending != null && SafeBool(s_isGameOverNowOrPending, gs);
+                if (IsGameOver)
+                {
+                    s_autoSpeedReconnectUntil = 0f;
                 }
 
                 int rawTurn = s_getTurn != null ? Convert.ToInt32(s_getTurn.Invoke(gs, null)) : 0;
@@ -1240,6 +1293,11 @@ namespace SpeedMod
 
                 UpdateLeaderboardTiles();
                 ScanEntities(gs, ge);
+                InHeroPick = OfferedHeroCardIds.Count > 0 || (gs != null && s_gsIsMulliganPhaseCheck(gs) && !InCombat);
+                if (IsGameOver || (InBgMatch && (InShop || InCombat || InHeroPick)))
+                {
+                    s_autoSpeedReconnectUntil = 0f;
+                }
                 TryRestoreReconnectSnapshot();
                 UpdateLastCombatResult();
             }
@@ -1505,7 +1563,6 @@ namespace SpeedMod
 
                 int zone = GetEntityZone(ent);
                 bool isLocal = SafeBool(s_eIsControlledByLocal, ent);
-                bool isOpp = SafeBool(s_eIsControlledByOpposing, ent);
                 bool isHero = SafeBool(s_eIsHero, ent);
                 bool isMinion = SafeBool(s_eIsMinion, ent);
 
@@ -1535,17 +1592,55 @@ namespace SpeedMod
                         ActiveTimewarpCardIds.Add(cid);
                     }
                 }
+            }
 
-                if (InCombat && !InShop && isOpp)
+            if (InCombat && !InShop && s_getOpposingSidePlayer != null)
+            {
+                object oppPlayer = s_getOpposingSidePlayer.Invoke(gs, null);
+                if (oppPlayer != null)
                 {
-                    if (isHero && zone == 1)
+                    if (s_playerGetHero != null)
                     {
-                        enemyCombatHeroEnt = ent;
-                        enemyCombatHeroCardId = cid;
+                        object heroEnt = s_playerGetHero.Invoke(oppPlayer, null);
+                        object heroCard = s_playerGetHeroCard != null ? s_playerGetHeroCard.Invoke(oppPlayer, null) : null;
+                        if (heroEnt != null &&
+                            (s_playerGetHeroCard == null || (heroCard != null && (s_cardIsShown == null || SafeBool(s_cardIsShown, heroCard)))))
+                        {
+                            string heroCid = SafeStr(s_eGetCardId, heroEnt);
+                            if (!string.IsNullOrEmpty(heroCid))
+                            {
+                                enemyCombatHeroEnt = heroEnt;
+                                enemyCombatHeroCardId = heroCid;
+                            }
+                        }
                     }
-                    else if (isMinion && zone == 1)
+
+                    if (enemyCombatHeroEnt != null &&
+                        s_playerGetBattlefieldZone != null &&
+                        s_zoneGetCards != null &&
+                        s_cardGetEntity != null)
                     {
-                        enemyBoardEntities.Add(ent);
+                        object oppZone = s_playerGetBattlefieldZone.Invoke(oppPlayer, null);
+                        if (oppZone != null)
+                        {
+                            IEnumerable cards = s_zoneGetCards.Invoke(oppZone, null) as IEnumerable;
+                            if (cards != null)
+                            {
+                                foreach (object card in cards)
+                                {
+                                    if (card == null) continue;
+                                    if (s_cardIsShown != null && !SafeBool(s_cardIsShown, card)) continue;
+                                    if (s_cardGetZone != null && !ReferenceEquals(s_cardGetZone.Invoke(card, null), oppZone)) continue;
+                                    object ent = s_cardGetEntity.Invoke(card, null);
+                                    if (ent == null) continue;
+                                    if (!SafeBool(s_eIsMinion, ent)) continue;
+                                    if (!SafeBool(s_eIsControlledByOpposing, ent)) continue;
+                                    if (GetEntityZone(ent) != 1) continue;
+                                    if (string.IsNullOrEmpty(SafeStr(s_eGetCardId, ent))) continue;
+                                    enemyBoardEntities.Add(ent);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1909,6 +2004,8 @@ namespace SpeedMod
             Turn = 0;
             InCombat = false;
             InShop = false;
+            InHeroPick = false;
+            IsGameOver = false;
             LocalPlayerId = 0;
             LocalHeroCardId = null;
             LocalHeroNameRu = null;
@@ -1983,6 +2080,34 @@ namespace SpeedMod
             try { object v = m.Invoke(inst, null); return v is bool && (bool)v; } catch { return false; }
         }
 
+        private static bool IsInNonGameplayScene()
+        {
+            if (s_sceneMgrGet == null || s_sceneMgrGetMode == null)
+            {
+                return false;
+            }
+            try
+            {
+                object sm = s_sceneMgrGet.Invoke(null, null);
+                if (sm == null)
+                {
+                    return false;
+                }
+                object modeObj = s_sceneMgrGetMode.Invoke(sm, null);
+                if (modeObj == null)
+                {
+                    return false;
+                }
+                int mode = Convert.ToInt32(modeObj, CultureInfo.InvariantCulture);
+                // SceneMgr.Mode: INVALID = 0, GAMEPLAY = 4
+                return mode != 4 && mode != 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static void ResolveReflection()
         {
             s_typesResolved = true;
@@ -1991,6 +2116,13 @@ namespace SpeedMod
             {
                 s_gameMgrGet = gameMgr.GetMethod("Get", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
                 s_isBg = gameMgr.GetMethod("IsBattlegrounds", Type.EmptyTypes);
+            }
+
+            Type sceneMgr = FindType("SceneMgr");
+            if (sceneMgr != null)
+            {
+                s_sceneMgrGet = sceneMgr.GetMethod("Get", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
+                s_sceneMgrGetMode = sceneMgr.GetMethod("GetMode", Type.EmptyTypes);
             }
 
             Type gs = FindType("GameState");
@@ -2002,10 +2134,27 @@ namespace SpeedMod
                 s_getRaces = gs.GetMethod("GetAvailableRacesInBattlegroundsExcludingAmalgam", Type.EmptyTypes);
                 s_getAnomaly = gs.GetMethod("BattlegroundsAnomaly", Type.EmptyTypes);
                 s_getLocalPlayerId = gs.GetMethod("GetLocalPlayerId", Type.EmptyTypes);
+                s_getOpposingSidePlayer = gs.GetMethod("GetOpposingSidePlayer", Type.EmptyTypes);
                 s_getEntityMap = gs.GetMethod("GetEntityMap", Type.EmptyTypes);
                 s_getFriendlyChoices = gs.GetMethod("GetFriendlyEntityChoices", Type.EmptyTypes);
                 s_getEntityById = gs.GetMethod("GetEntity", new Type[] { typeof(int) });
                 s_isMulliganPhase = gs.GetMethod("IsMulliganPhase", Type.EmptyTypes);
+                s_isGameOverNowOrPending = gs.GetMethod("IsGameOverNowOrPending", Type.EmptyTypes)
+                    ?? gs.GetMethod("IsGameOver", Type.EmptyTypes);
+            }
+
+            Type playerType = FindType("Player");
+            if (playerType != null)
+            {
+                s_playerGetHero = playerType.GetMethod("GetHero", Type.EmptyTypes);
+                s_playerGetHeroCard = playerType.GetMethod("GetHeroCard", Type.EmptyTypes);
+                s_playerGetBattlefieldZone = playerType.GetMethod("GetBattlefieldZone", Type.EmptyTypes);
+            }
+
+            Type zoneType = FindType("Zone");
+            if (zoneType != null)
+            {
+                s_zoneGetCards = zoneType.GetMethod("GetCards", Type.EmptyTypes);
             }
 
             Type mm = FindType("MulliganManager");
@@ -2020,6 +2169,8 @@ namespace SpeedMod
             if (cardType != null)
             {
                 s_cardGetEntity = cardType.GetMethod("GetEntity", Type.EmptyTypes);
+                s_cardIsShown = cardType.GetMethod("IsShown", Type.EmptyTypes);
+                s_cardGetZone = cardType.GetMethod("GetZone", Type.EmptyTypes);
             }
 
             Type ge = FindType("GameEntity");

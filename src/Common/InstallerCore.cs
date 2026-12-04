@@ -112,6 +112,11 @@ namespace SpeedModCore
         public float OverlayY = 0.015f;
         public float BgPanelX = 0.015f;
         public float BgPanelY = 0.14f;
+        public bool AutoSpeed = false;
+        public float AutoMenuSpeed = 1f;
+        public float AutoShopSpeed = 2f;
+        public float AutoCombatSpeed = 6f;
+        public float CombatRampSeconds = 15f;
 
         public SpeedConfig Clone()
         {
@@ -127,6 +132,15 @@ namespace SpeedModCore
 
             if (Speed < MinSpeed) Speed = MinSpeed;
             if (Speed > MaxSpeed) Speed = MaxSpeed;
+
+            if (AutoMenuSpeed < MinSpeed) AutoMenuSpeed = MinSpeed;
+            if (AutoMenuSpeed > MaxSpeed) AutoMenuSpeed = MaxSpeed;
+            if (AutoShopSpeed < MinSpeed) AutoShopSpeed = MinSpeed;
+            if (AutoShopSpeed > MaxSpeed) AutoShopSpeed = MaxSpeed;
+            if (AutoCombatSpeed < MinSpeed) AutoCombatSpeed = MinSpeed;
+            if (AutoCombatSpeed > MaxSpeed) AutoCombatSpeed = MaxSpeed;
+            if (CombatRampSeconds < 0f) CombatRampSeconds = 0f;
+            if (CombatRampSeconds > 60f) CombatRampSeconds = 60f;
 
             if (OverlayOpacity < 0.35f) OverlayOpacity = 0.35f;
             if (OverlayOpacity > 1.0f) OverlayOpacity = 1.0f;
@@ -186,6 +200,11 @@ namespace SpeedModCore
                 config.OverlayY = ReadFloat(text, "OverlayY", config.OverlayY);
                 config.BgPanelX = ReadFloat(text, "BgPanelX", config.BgPanelX);
                 config.BgPanelY = ReadFloat(text, "BgPanelY", config.BgPanelY);
+                config.AutoSpeed = ReadBool(text, "AutoSpeed", config.AutoSpeed);
+                config.AutoMenuSpeed = ReadFloat(text, "AutoMenuSpeed", config.AutoMenuSpeed);
+                config.AutoShopSpeed = ReadFloat(text, "AutoShopSpeed", config.AutoShopSpeed);
+                config.AutoCombatSpeed = ReadFloat(text, "AutoCombatSpeed", config.AutoCombatSpeed);
+                config.CombatRampSeconds = ReadFloat(text, "CombatRampSeconds", config.CombatRampSeconds);
 
                 if (!HasProperty(text, "KeyReconnect"))
                 {
@@ -237,7 +256,8 @@ namespace SpeedModCore
             bool needsBg = !HasProperty(text, "ShowBgHelper") || !HasProperty(text, "KeyBgPanel") || !HasProperty(text, "BgPanelX");
             bool needsLang = !HasProperty(text, "Language");
             bool needsOverlayOpts = !HasProperty(text, "LockOverlayPosition") || !HasProperty(text, "OverlayOpacity") || !HasProperty(text, "OverlayScale") || !HasProperty(text, "ShowOpponentMemory") || !HasProperty(text, "ShowPingOverlay");
-            if (!needsKey && !needsRange && !needsOverlay && !needsBg && !needsLang && !needsOverlayOpts)
+            bool needsAutoSpeed = !HasProperty(text, "AutoSpeed") || !HasProperty(text, "AutoMenuSpeed") || !HasProperty(text, "AutoShopSpeed") || !HasProperty(text, "AutoCombatSpeed") || !HasProperty(text, "CombatRampSeconds");
+            if (!needsKey && !needsRange && !needsOverlay && !needsBg && !needsLang && !needsOverlayOpts && !needsAutoSpeed)
             {
                 return false;
             }
@@ -275,7 +295,12 @@ namespace SpeedModCore
             sb.Append("    \"OverlayX\": ").Append(FormatFloat4(OverlayX)).Append(",\n");
             sb.Append("    \"OverlayY\": ").Append(FormatFloat4(OverlayY)).Append(",\n");
             sb.Append("    \"BgPanelX\": ").Append(FormatFloat4(BgPanelX)).Append(",\n");
-            sb.Append("    \"BgPanelY\": ").Append(FormatFloat4(BgPanelY)).Append("\n");
+            sb.Append("    \"BgPanelY\": ").Append(FormatFloat4(BgPanelY)).Append(",\n");
+            sb.Append("    \"AutoSpeed\": ").Append(AutoSpeed ? "true" : "false").Append(",\n");
+            sb.Append("    \"AutoMenuSpeed\": ").Append(Format(AutoMenuSpeed)).Append(",\n");
+            sb.Append("    \"AutoShopSpeed\": ").Append(Format(AutoShopSpeed)).Append(",\n");
+            sb.Append("    \"AutoCombatSpeed\": ").Append(Format(AutoCombatSpeed)).Append(",\n");
+            sb.Append("    \"CombatRampSeconds\": ").Append(Format(CombatRampSeconds)).Append("\n");
             sb.Append("}\n");
 
             File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
@@ -330,7 +355,7 @@ namespace SpeedModCore
     /// </summary>
     public static class InstallerCore
     {
-        public const string AppVersion = "2.3.0";
+        public const string AppVersion = "2.3.1";
         public const string ModAssemblyFile = "SpeedMod.dll";
         public const string ModEntryTypeName = "SpeedMod.ModEntry";
         public const string ModTickMethodName = "Tick";
