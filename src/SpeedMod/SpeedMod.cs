@@ -1458,6 +1458,238 @@ namespace SpeedMod
     /// </summary>
     public sealed class SpeedModOverlay : MonoBehaviour
     {
+        // =====================================================================
+        // <capsule-layout>
+        // Pure C# 5 (no UnityEngine types). tools/preview_capsule.ps1 extracts this
+        // block verbatim and compiles it, so the previews use exactly this math.
+        // A class, not a struct: any struct makes csc reference StructLayoutAttribute, which HS strips.
+        internal sealed class CapRect
+        {
+            public float X;
+            public float Y;
+            public float W;
+            public float H;
+
+            public CapRect(float x, float y, float w, float h)
+            {
+                X = x;
+                Y = y;
+                W = w;
+                H = h;
+            }
+
+            public float XMax { get { return X + W; } }
+            public float YMax { get { return Y + H; } }
+
+            public bool Contains(float px, float py)
+            {
+                return px >= X && px < X + W && py >= Y && py < Y + H;
+            }
+        }
+
+        internal sealed class CapsuleLayout
+        {
+            // Design metrics in px at 1080p with OverlayScale 1.0 (scaled by pillScale).
+            public const float BarH = 44f;
+            public const float EdgePad = 24f;     // bar edge -> grip (ornamental end cap)
+            public const float GripW = 10f;
+            public const float GripH = 26f;
+            public const float GemD = 34f;
+            public const float MedW = 66f;
+            public const float MedH = 40f;
+            public const float MaxW = 56f;
+            public const float MaxH = 26f;
+            public const float AutoW = 66f;
+            public const float AutoH = 28f;
+            public const float DivW = 6f;
+            public const float DivH = 32f;
+            public const float GapS = 2f;         // gem <-> medallion
+            public const float GapM = 5f;         // between groups
+            public const float GlyphFrac = 0.54f; // glyph size relative to gem diameter
+            public const float SpeedFont = 18f;
+            public const float SpeedTextFrac = 0.58f; // usable text width inside the laurel medallion
+            public const float PlaqueFont = 11.5f;
+            public const float PingH = 26f;
+            public const float PingPadL = 7f;
+            public const float PingIcon = 20f;
+            public const float PingIconGap = 5f;
+            public const float PingPadR = 14f;
+            public const float PingMinW = 112f;
+            public const float PingFont = 12f;
+            public const float TipH = 26f;
+            public const float TipPadX = 14f;
+            public const float TipFont = 12f;
+
+            public float Scale;
+            public bool ShowBg;
+            public CapRect Bar;
+            public CapRect Grip;
+            public CapRect Minus;
+            public CapRect Speed;
+            public CapRect Plus;
+            public CapRect Max;
+            public CapRect Auto;
+            public CapRect Div;
+            public CapRect Rec;
+            public CapRect Bg;
+
+            public static float Rnd(float v)
+            {
+                return (float)Math.Round(v);
+            }
+
+            public static float Clamp(float v, float lo, float hi)
+            {
+                return v < lo ? lo : (v > hi ? hi : v);
+            }
+
+            private static float DesignWidth(bool showBg)
+            {
+                float w = EdgePad + GripW + GapM + GemD + GapS + MedW + GapS + GemD + GapM + MaxW + GapM + AutoW
+                    + GapM + DivW + GapM + GemD + EdgePad;
+                if (showBg)
+                {
+                    w += GapM + GemD;
+                }
+                return w;
+            }
+
+            public static float Width(float scale, bool showBg)
+            {
+                return Rnd(DesignWidth(showBg) * scale);
+            }
+
+            public static float Height(float scale)
+            {
+                return Rnd(BarH * scale);
+            }
+
+            public static CapsuleLayout Build(float x, float y, float scale, bool showBg)
+            {
+                CapsuleLayout l = new CapsuleLayout();
+                l.Scale = scale;
+                l.ShowBg = showBg;
+                float barH = Height(scale);
+                l.Bar = new CapRect(x, y, Width(scale, showBg), barH);
+                float cy = y + barH * 0.5f;
+                float u = EdgePad;
+                l.Grip = l.Item(ref u, GripW, GripH, x, cy, GapM);
+                l.Minus = l.Item(ref u, GemD, GemD, x, cy, GapS);
+                l.Speed = l.Item(ref u, MedW, MedH, x, cy, GapS);
+                l.Plus = l.Item(ref u, GemD, GemD, x, cy, GapM);
+                l.Max = l.Item(ref u, MaxW, MaxH, x, cy, GapM);
+                l.Auto = l.Item(ref u, AutoW, AutoH, x, cy, GapM);
+                l.Div = l.Item(ref u, DivW, DivH, x, cy, GapM);
+                l.Rec = l.Item(ref u, GemD, GemD, x, cy, showBg ? GapM : 0f);
+                l.Bg = showBg ? l.Item(ref u, GemD, GemD, x, cy, 0f) : new CapRect(0f, 0f, 0f, 0f);
+                return l;
+            }
+
+            private CapRect Item(ref float u, float w, float h, float x0, float cy, float gapAfter)
+            {
+                float rw = Rnd(w * Scale);
+                float rh = Rnd(h * Scale);
+                float left = Rnd(x0 + (u + w * 0.5f) * Scale - rw * 0.5f);
+                float top = Rnd(cy - rh * 0.5f);
+                u += w + gapAfter;
+                return new CapRect(left, top, rw, rh);
+            }
+
+            public static float PingTextX(float scale)
+            {
+                return Rnd((PingPadL + PingIcon + PingIconGap) * scale);
+            }
+
+            public static CapRect PingRect(CapRect bar, bool hasBar, float textW, float scale,
+                float screenW, float screenH, float anchorX, float anchorY)
+            {
+                float h = Rnd(PingH * scale);
+                float w = Math.Max(Rnd(PingMinW * scale), Rnd(PingTextX(scale) + textW + PingPadR * scale));
+                float x;
+                float y;
+                if (hasBar)
+                {
+                    x = Clamp(bar.XMax - w - Rnd(EdgePad * 0.5f * scale), 4f, Math.Max(4f, screenW - w - 4f));
+                    y = (bar.YMax + h + 6f < screenH) ? (bar.YMax + Rnd(3f * scale)) : (bar.Y - h - Rnd(3f * scale));
+                }
+                else
+                {
+                    x = Clamp(anchorX, 4f, Math.Max(4f, screenW - w - 4f));
+                    y = Clamp(anchorY, 4f, Math.Max(4f, screenH - h - 4f));
+                }
+                return new CapRect(Rnd(x), Rnd(y), w, h);
+            }
+
+            public static CapRect TipRect(CapRect bar, float textW, float scale, float screenW, float screenH)
+            {
+                float h = Rnd(TipH * scale);
+                float w = Rnd(textW + 2f * TipPadX * scale);
+                float x = Clamp(bar.X + (bar.W - w) * 0.5f, 4f, Math.Max(4f, screenW - w - 4f));
+                float y = (bar.YMax + h + 8f < screenH) ? (bar.YMax + Rnd(4f * scale)) : (bar.Y - h - Rnd(4f * scale));
+                return new CapRect(Rnd(x), Rnd(y), w, h);
+            }
+
+            // 0 = good, 1 = mid, 2 = bad (same thresholds as the v2.3 text colours).
+            public static int SignalLevel(int ms, int failPct)
+            {
+                if (ms < 0 || failPct > 0 || ms >= 140)
+                {
+                    return 2;
+                }
+                return ms >= 75 ? 1 : 0;
+            }
+
+            // Source cap widths (texture px) for 3-slice art; keep in sync with src/Assets/ui/manifest.json.
+            public static void SliceCaps(string key, int texW, int texH, out float capL, out float capR)
+            {
+                float c;
+                switch (key)
+                {
+                    case "bar": c = texH * 1.00f; break;
+                    case "ping_bar": c = texH * 0.62f; break;
+                    case "plaque_gold": c = texH * 0.42f; break;
+                    case "plaque_teal": c = texH * 0.48f; break;
+                    case "tooltip": c = texH * 0.32f; break;
+                    default: c = texH * 0.45f; break;
+                }
+                c = Math.Min(c, texW * 0.49f);
+                capL = c;
+                capR = c;
+            }
+
+            // Destination cap widths: caps keep their aspect (scaled by dest height / texture height).
+            public static void SliceDest(float destW, float destH, int texW, int texH, float capL, float capR,
+                out float dl, out float dr)
+            {
+                float k = texH > 0 ? destH / texH : 1f;
+                dl = capL * k;
+                dr = capR * k;
+                if (dl + dr > destW && dl + dr > 0f)
+                {
+                    float f = destW / (dl + dr);
+                    dl *= f;
+                    dr *= f;
+                }
+                dl = Rnd(dl);
+                dr = Rnd(dr);
+            }
+        }
+        // </capsule-layout>
+        // =====================================================================
+
+        private const string SkinPrefix = "ui.capsule.";
+        private static readonly string[] AmberKeys = new string[] { "gem_amber_normal", "gem_amber_hover", "gem_amber_pressed", "gem_amber_disabled" };
+        private static readonly string[] BlueKeys = new string[] { "gem_blue_normal", "gem_blue_hover", "gem_blue_pressed", "gem_blue_normal" };
+
+        private sealed class DecodedImage
+        {
+            public string Key;
+            public int W;
+            public int H;
+            public Color32[] Pixels;
+        }
+
+        // Procedural fallbacks (used when ui.capsule.* resources are missing or fail to decode).
         private Texture2D m_barTex;
         private Texture2D m_btnNormal;
         private Texture2D m_btnHover;
@@ -1475,8 +1707,33 @@ namespace SpeedMod
         private Texture2D m_iconGrip;
         private Texture2D m_dividerTex;
 
-        private GUIStyle m_speedStyle;
+        private GUIStyle m_textStyle;
         private GUIStyle m_tipStyle;
+        private GUIContent m_noContent;
+
+        // Hearthstone-style art decoded from embedded PNGs on a worker thread.
+        private readonly System.Collections.Generic.Dictionary<string, Texture2D> m_skin =
+            new System.Collections.Generic.Dictionary<string, Texture2D>(StringComparer.Ordinal);
+        private readonly object m_skinLock = new object();
+        private System.Collections.Generic.List<DecodedImage> m_decoded;
+        private volatile int m_skinState; // 0 idle, 1 decoding, 2 decoded, 3 failed
+        private bool m_skinApplied;
+        private float m_skinStart;
+
+        private Font m_capFont;
+        private float m_nextFontSearch;
+        private int m_fontSearches;
+        private string m_fontCheckText;
+        private bool m_fontCheckOk;
+
+        private string m_speedText;
+        private int m_speedFontBase;
+        private int m_speedFont;
+        private float m_speedFitW;
+
+        private string m_pendingTip;
+        private Rect m_pendingTipAnchor;
+        private float m_pendingTipScale;
 
         private bool m_mouseDown;
         private bool m_dragging;
@@ -1495,21 +1752,45 @@ namespace SpeedMod
 
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.85f, 1.75f);
             float pillScale = scale * Mathf.Clamp(settings.OverlayScale, 0.75f, 1.40f);
-            Rect pillRect = Rect.zero;
-            if (settings.ShowOverlay)
-            {
-                pillRect = DrawSpeedPill(pillScale, settings);
-            }
+            m_pendingTip = null;
 
-            if (settings.ShowPingOverlay && NetworkPingTracker.HasLiveStatus)
+            bool wantCapsule = settings.ShowOverlay || (settings.ShowPingOverlay && NetworkPingTracker.HasLiveStatus);
+            bool skinReady = !wantCapsule || EnsureSkin();
+
+            Rect pillRect = Rect.zero;
+            if (skinReady)
             {
-                DrawPingPill(pillScale, settings, pillRect);
+                if (settings.ShowOverlay)
+                {
+                    pillRect = DrawSpeedPill(pillScale, settings);
+                }
+
+                if (settings.ShowPingOverlay && NetworkPingTracker.HasLiveStatus)
+                {
+                    DrawPingPill(pillScale, settings, pillRect);
+                }
+
+                if (m_pendingTip != null)
+                {
+                    DrawTooltip(m_pendingTipAnchor, m_pendingTip, m_pendingTipScale);
+                    m_pendingTip = null;
+                }
             }
 
             if (settings.ShowBgHelper)
             {
                 BgOverlayDrawer.Draw(scale, settings);
             }
+        }
+
+        private static Rect ToRect(CapRect c)
+        {
+            return new Rect(c.X, c.Y, c.W, c.H);
+        }
+
+        private static CapRect ToCap(Rect r)
+        {
+            return new CapRect(r.x, r.y, r.width, r.height);
         }
 
         private Rect DrawSpeedPill(float scale, SpeedModSettings settings)
@@ -1521,48 +1802,25 @@ namespace SpeedMod
             m_lastRealtime = now;
 
             bool showBgBtn = settings.ShowBgHelper;
-            float barW = Mathf.Round((showBgBtn ? 338f : 300f) * scale);
-            float barH = Mathf.Round(34f * scale);
+            float barW = CapsuleLayout.Width(scale, showBgBtn);
+            float barH = CapsuleLayout.Height(scale);
 
             float maxX = Mathf.Max(4f, Screen.width - barW - 4f);
             float maxY = Mathf.Max(4f, Screen.height - barH - 4f);
-            float posX = Mathf.Clamp(settings.OverlayX * Screen.width, 4f, maxX);
-            float posY = Mathf.Clamp(settings.OverlayY * Screen.height, 4f, maxY);
+            float posX = Mathf.Round(Mathf.Clamp(settings.OverlayX * Screen.width, 4f, maxX));
+            float posY = Mathf.Round(Mathf.Clamp(settings.OverlayY * Screen.height, 4f, maxY));
 
-            Rect barRect = new Rect(posX, posY, barW, barH);
-
-            float padX = Mathf.Round(6f * scale);
-            float btnH = Mathf.Round(24f * scale);
-            float btnY = posY + Mathf.Round((barH - btnH) * 0.5f);
-            float gap = Mathf.Round(4f * scale);
-
-            float gripW = Mathf.Round(12f * scale);
-            float stepW = Mathf.Round(28f * scale);
-            float speedW = Mathf.Round(52f * scale);
-            float maxBtnW = Mathf.Round(38f * scale);
-            float autoBtnW = Mathf.Round(42f * scale);
-            float divW = Mathf.Round(1f * scale);
-            float recW = Mathf.Round(34f * scale);
-            float bgW = Mathf.Round(34f * scale);
-
-            float curX = posX + padX;
-            Rect gripRect = new Rect(curX, btnY, gripW, btnH);
-            curX += gripW + Mathf.Round(2f * scale);
-            Rect minusRect = new Rect(curX, btnY, stepW, btnH);
-            curX += stepW + gap;
-            Rect speedRect = new Rect(curX, btnY, speedW, btnH);
-            curX += speedW + gap;
-            Rect plusRect = new Rect(curX, btnY, stepW, btnH);
-            curX += stepW + gap;
-            Rect maxRect = new Rect(curX, btnY, maxBtnW, btnH);
-            curX += maxBtnW + gap;
-            Rect autoRect = new Rect(curX, btnY, autoBtnW, btnH);
-            curX += autoBtnW + Mathf.Round(6f * scale);
-            Rect divRect = new Rect(curX, posY + Mathf.Round(7f * scale), divW, barH - Mathf.Round(14f * scale));
-            curX += divW + Mathf.Round(6f * scale);
-            Rect recRect = new Rect(curX, btnY, recW, btnH);
-            curX += recW + gap;
-            Rect bgRect = new Rect(curX, btnY, bgW, btnH);
+            CapsuleLayout lay = CapsuleLayout.Build(posX, posY, scale, showBgBtn);
+            Rect barRect = ToRect(lay.Bar);
+            Rect gripRect = ToRect(lay.Grip);
+            Rect minusRect = ToRect(lay.Minus);
+            Rect speedRect = ToRect(lay.Speed);
+            Rect plusRect = ToRect(lay.Plus);
+            Rect maxRect = ToRect(lay.Max);
+            Rect autoRect = ToRect(lay.Auto);
+            Rect divRect = ToRect(lay.Div);
+            Rect recRect = ToRect(lay.Rec);
+            Rect bgRect = ToRect(lay.Bg);
 
             Event e = Event.current;
             Vector2 mouse = e != null ? e.mousePosition : Vector2.zero;
@@ -1656,104 +1914,181 @@ namespace SpeedMod
 
             GUI.depth = -1000;
             Color prevColor = GUI.color;
+            Font capFont = GetCapsuleFont();
+            GUISkin skin = GUI.skin;
+            Font prevFont = skin != null ? skin.font : null;
+            bool swapped = false;
             try
             {
-                GUI.color = new Color(1f, 1f, 1f, m_alpha);
-                GUI.DrawTexture(barRect, m_barTex, ScaleMode.StretchToFill, true);
+                if (skin != null && capFont != null && prevFont != capFont)
+                {
+                    skin.font = capFont;
+                    swapped = true;
+                }
+                m_textStyle.fontStyle = capFont != null ? FontStyle.Normal : FontStyle.Bold;
+                float shadow = Mathf.Max(1f, Mathf.Round(scale));
+                bool pressedAny = m_mouseDown && !m_dragging;
 
-                // Grip dots (dimmer when position is locked)
-                GUI.color = lockPos
-                    ? new Color(0.55f, 0.50f, 0.44f, m_alpha * 0.35f)
-                    : new Color(0.84f, 0.72f, 0.48f, m_alpha * 0.78f);
-                DrawCenteredIcon(gripRect, m_iconGrip, Mathf.Round(12f * scale));
+                // Carved wood bar with gold rims (3-slice).
+                GUI.color = new Color(1f, 1f, 1f, m_alpha);
+                Texture2D barArt = Skin("bar");
+                if (barArt != null)
+                {
+                    DrawSliced(barRect, barArt, "bar");
+                }
+                else
+                {
+                    DrawThreeSlice(barRect, m_barTex, 30f, 30f);
+                }
+
+                // Grip rivets (dimmer when the position is locked).
+                Texture2D gripArt = Skin("grip");
+                if (gripArt != null)
+                {
+                    GUI.color = lockPos ? new Color(0.62f, 0.58f, 0.52f, m_alpha * 0.55f) : new Color(1f, 1f, 1f, m_alpha);
+                    GUI.DrawTexture(gripRect, gripArt, ScaleMode.ScaleToFit, true);
+                }
+                else
+                {
+                    GUI.color = lockPos
+                        ? new Color(0.55f, 0.50f, 0.44f, m_alpha * 0.35f)
+                        : new Color(0.84f, 0.72f, 0.48f, m_alpha * 0.78f);
+                    DrawCenteredIcon(gripRect, m_iconGrip, Mathf.Round(12f * scale));
+                }
 
                 float curSpeed = ModEntry.ActiveSpeed;
 
-                // Minus button
+                // − gem
                 bool canDec = curSpeed > settings.MinSpeed + 0.001f;
-                DrawStepButton(minusRect, m_iconMinus, canDec, m_mouseDown && !m_dragging, mouse, scale);
+                bool minusHover = canDec && !m_dragging && minusRect.Contains(mouse);
+                DrawGemButton(minusRect, false, Skin("glyph_minus"), m_iconMinus, null,
+                    canDec, minusHover, minusHover && pressedAny, false, false, scale);
 
-                // Speed readout badge
+                // Laurel medallion with the speed readout.
                 bool hoverSpeed = !m_dragging && speedRect.Contains(mouse);
-                m_speedStyle.fontSize = Mathf.RoundToInt(13f * scale);
-                m_speedStyle.normal.textColor = curSpeed > settings.MinSpeed + 0.001f
-                    ? (hoverSpeed ? new Color(1f, 0.90f, 0.62f, m_alpha) : new Color(0.95f, 0.80f, 0.46f, m_alpha))
-                    : (hoverSpeed ? new Color(0.95f, 0.92f, 0.88f, m_alpha) : new Color(0.68f, 0.63f, 0.56f, m_alpha));
+                Texture2D med = Skin(hoverSpeed ? "medallion_hover" : "medallion_normal") ?? Skin("medallion_normal");
                 GUI.color = new Color(1f, 1f, 1f, m_alpha);
-                if (hoverSpeed)
+                if (med != null)
+                {
+                    GUI.DrawTexture(speedRect, med, ScaleMode.StretchToFill, true);
+                }
+                else if (hoverSpeed)
                 {
                     GUI.DrawTexture(speedRect, m_btnHover, ScaleMode.StretchToFill, true);
                 }
-                GUI.Label(speedRect, "x" + ModEntry.FormatSpeed(curSpeed), m_speedStyle);
+                string speedText = "x" + ModEntry.FormatSpeed(curSpeed);
+                int speedSize = FitSpeedFont(speedText, Mathf.RoundToInt(CapsuleLayout.SpeedFont * scale),
+                    speedRect.width * (med != null ? CapsuleLayout.SpeedTextFrac : 0.92f));
+                Color speedCol = canDec
+                    ? (hoverSpeed ? new Color(1f, 0.93f, 0.66f, 1f) : new Color(1f, 0.84f, 0.45f, 1f))
+                    : (hoverSpeed ? new Color(0.98f, 0.94f, 0.86f, 1f) : new Color(0.86f, 0.79f, 0.66f, 1f));
+                DrawText(new Rect(speedRect.x, speedRect.y - Mathf.Round(scale), speedRect.width, speedRect.height),
+                    speedText, speedSize, speedCol, new Color(0.10f, 0.05f, 0.02f, 0.92f), shadow);
 
-                // Plus button
+                // + gem
                 bool canInc = curSpeed < settings.MaxSpeed - 0.001f;
-                DrawStepButton(plusRect, m_iconPlus, canInc, m_mouseDown && !m_dragging, mouse, scale);
+                bool plusHover = canInc && !m_dragging && plusRect.Contains(mouse);
+                DrawGemButton(plusRect, false, Skin("glyph_plus"), m_iconPlus, null,
+                    canInc, plusHover, plusHover && pressedAny, false, false, scale);
 
-                // MAX speed button
+                // MAX gold plaque (lit while at max speed).
                 bool atMax = curSpeed >= settings.MaxSpeed - 0.001f;
                 bool maxHovered = !m_dragging && maxRect.Contains(mouse);
-                Texture2D maxBg = atMax ? m_btnAmber : (maxHovered ? m_btnHover : m_btnNormal);
-                GUI.color = new Color(1f, 1f, 1f, m_alpha);
-                GUI.DrawTexture(maxRect, maxBg, ScaleMode.StretchToFill, true);
-                m_speedStyle.fontSize = Mathf.RoundToInt(10.5f * scale);
-                m_speedStyle.normal.textColor = atMax
-                    ? new Color(1f, 0.92f, 0.62f, m_alpha)
-                    : (maxHovered ? Color.white : new Color(0.90f, 0.78f, 0.52f, m_alpha));
-                GUI.Label(maxRect, "MAX", m_speedStyle);
+                Texture2D maxArt = Skin(atMax ? "plaque_gold_active" : (maxHovered ? "plaque_gold_hover" : "plaque_gold_normal"))
+                    ?? Skin("plaque_gold_normal");
+                int plaqueSize = Mathf.RoundToInt(CapsuleLayout.PlaqueFont * scale);
+                if (maxArt != null)
+                {
+                    float k = maxHovered && pressedAny ? 0.84f : 1f;
+                    GUI.color = new Color(k, k, k, m_alpha);
+                    DrawSliced(maxRect, maxArt, "plaque_gold");
+                    GUI.color = new Color(1f, 1f, 1f, m_alpha);
+                    DrawText(maxRect, "MAX", plaqueSize,
+                        atMax ? new Color(0.30f, 0.12f, 0.02f, 1f) : new Color(0.24f, 0.13f, 0.05f, 1f),
+                        new Color(1f, 0.92f, 0.66f, 0.55f), shadow);
+                }
+                else
+                {
+                    GUI.color = new Color(1f, 1f, 1f, m_alpha);
+                    GUI.DrawTexture(maxRect, atMax ? m_btnAmber : (maxHovered ? m_btnHover : m_btnNormal), ScaleMode.StretchToFill, true);
+                    DrawText(maxRect, "MAX", plaqueSize,
+                        atMax ? new Color(1f, 0.92f, 0.62f, 1f) : (maxHovered ? Color.white : new Color(0.90f, 0.78f, 0.52f, 1f)),
+                        new Color(0f, 0f, 0f, 0.8f), shadow);
+                }
 
-                // AUTO phase-speed toggle button
+                // AUTO teal gem plaque (phase auto-speed).
                 bool autoOn = settings.AutoSpeed;
                 bool autoOverridden = ModEntry.IsAutoManualOverride;
                 AutoSpeedPhase autoPhase = ModEntry.CurrentAutoPhase;
-                bool autoRamp = autoOn && !autoOverridden && autoPhase == AutoSpeedPhase.CombatRamp;
+                bool autoActive = autoOn && !autoOverridden;
+                bool autoRamp = autoActive && autoPhase == AutoSpeedPhase.CombatRamp;
                 bool autoHovered = !m_dragging && autoRect.Contains(mouse);
-                Texture2D autoBg = autoRamp
-                    ? m_btnAmber
-                    : (autoOn && !autoOverridden
-                        ? (autoHovered ? m_btnBlueHover : m_btnBlueNormal)
-                        : (autoHovered ? m_btnHover : m_btnNormal));
+                string autoLabel = autoOverridden ? "AUTO*" : "AUTO";
+                Texture2D autoArt = Skin(autoActive ? (autoHovered ? "plaque_teal_hover" : "plaque_teal_on") : "plaque_teal_off")
+                    ?? Skin("plaque_teal_on");
+                if (autoArt != null)
+                {
+                    float k = autoHovered && pressedAny ? 0.84f : 1f;
+                    GUI.color = autoRamp ? new Color(1f * k, 0.78f * k, 0.36f * k, m_alpha) : new Color(k, k, k, m_alpha);
+                    DrawSliced(autoRect, autoArt, "plaque_teal");
+                    if (!autoActive && autoHovered)
+                    {
+                        Texture2D glow = Skin("plaque_teal_hover");
+                        if (glow != null)
+                        {
+                            GUI.color = new Color(1f, 1f, 1f, m_alpha * 0.30f);
+                            DrawSliced(autoRect, glow, "plaque_teal");
+                        }
+                    }
+                }
+                else
+                {
+                    GUI.color = new Color(1f, 1f, 1f, m_alpha);
+                    GUI.DrawTexture(autoRect, autoRamp
+                        ? m_btnAmber
+                        : (autoActive ? (autoHovered ? m_btnBlueHover : m_btnBlueNormal) : (autoHovered ? m_btnHover : m_btnNormal)),
+                        ScaleMode.StretchToFill, true);
+                }
                 GUI.color = new Color(1f, 1f, 1f, m_alpha);
-                GUI.DrawTexture(autoRect, autoBg, ScaleMode.StretchToFill, true);
-                m_speedStyle.fontSize = Mathf.RoundToInt(9.5f * scale);
-                m_speedStyle.normal.textColor = autoRamp
-                    ? new Color(1f, 0.92f, 0.62f, m_alpha)
-                    : (autoOn && !autoOverridden
-                        ? new Color(0.94f, 0.99f, 1f, m_alpha)
+                Color autoCol = autoRamp
+                    ? new Color(1f, 0.93f, 0.64f, 1f)
+                    : (autoActive
+                        ? new Color(0.97f, 1f, 0.95f, 1f)
                         : (autoOn && autoOverridden
-                            ? new Color(0.98f, 0.80f, 0.42f, m_alpha)
-                            : (autoHovered ? Color.white : new Color(0.76f, 0.72f, 0.65f, m_alpha))));
-                GUI.Label(autoRect, autoOverridden ? "AUTO*" : "AUTO", m_speedStyle);
+                            ? new Color(1f, 0.80f, 0.40f, 1f)
+                            : (autoHovered ? new Color(0.96f, 0.93f, 0.86f, 1f) : new Color(0.80f, 0.76f, 0.68f, 1f))));
+                DrawText(autoRect, autoLabel, plaqueSize, autoCol, new Color(0.02f, 0.06f, 0.06f, 0.9f), shadow);
 
-                // Subtle vertical divider
-                GUI.color = new Color(1f, 1f, 1f, m_alpha * 0.45f);
-                GUI.DrawTexture(divRect, m_dividerTex);
+                // Gold vertical divider.
+                Texture2D divArt = Skin("divider_v");
+                if (divArt != null)
+                {
+                    GUI.color = new Color(1f, 1f, 1f, m_alpha);
+                    GUI.DrawTexture(divRect, divArt, ScaleMode.ScaleToFit, true);
+                }
+                else
+                {
+                    float lw = Mathf.Max(1f, Mathf.Round(scale));
+                    GUI.color = new Color(1f, 1f, 1f, m_alpha * 0.45f);
+                    GUI.DrawTexture(new Rect(Mathf.Round(divRect.center.x - lw * 0.5f), divRect.y + Mathf.Round(3f * scale), lw,
+                        divRect.height - Mathf.Round(6f * scale)), m_dividerTex);
+                }
 
-                // Reconnect button
+                // Reconnect blue gem (dimmed during cooldown).
                 float cd = ModEntry.GetReconnectCooldownRemaining();
                 bool recHovered = !m_dragging && recRect.Contains(mouse);
-                bool recPressed = recHovered && m_mouseDown && !m_dragging;
-                Texture2D recBg = cd > 0f ? m_btnAmber : (recPressed ? m_btnBlueDown : (recHovered ? m_btnBlueHover : m_btnBlueNormal));
-                GUI.color = new Color(1f, 1f, 1f, m_alpha);
-                GUI.DrawTexture(recRect, recBg, ScaleMode.StretchToFill, true);
-                GUI.color = cd > 0f ? new Color(1f, 0.93f, 0.76f, m_alpha) : new Color(1f, 1f, 1f, m_alpha);
-                DrawCenteredIcon(recRect, m_iconReconnect, Mathf.Round(15f * scale));
+                DrawGemButton(recRect, true, Skin("glyph_reconnect"), m_iconReconnect, null,
+                    true, recHovered && cd <= 0f, recHovered && pressedAny && cd <= 0f, false, cd > 0f, scale);
 
+                // BG helper gem (lit while the panel is open).
                 if (showBgBtn)
                 {
                     bool bgHovered = !m_dragging && bgRect.Contains(mouse);
-                    bool bgActive = BgOverlayDrawer.IsOpen;
-                    Texture2D bgTex = bgActive ? m_btnAmber : (bgHovered ? m_btnHover : m_btnNormal);
-                    GUI.color = new Color(1f, 1f, 1f, m_alpha);
-                    GUI.DrawTexture(bgRect, bgTex, ScaleMode.StretchToFill, true);
-                    m_speedStyle.fontSize = Mathf.RoundToInt(11f * scale);
-                    m_speedStyle.normal.textColor = bgActive
-                        ? new Color(1f, 0.92f, 0.62f, m_alpha)
-                        : (bgHovered ? Color.white : new Color(0.90f, 0.78f, 0.52f, m_alpha));
-                    GUI.Label(bgRect, "BG", m_speedStyle);
+                    DrawGemButton(bgRect, false, Skin("glyph_bg"), null, "BG",
+                        true, bgHovered, bgHovered && pressedAny, BgOverlayDrawer.IsOpen, false, scale);
                 }
 
-                // Mini hover tooltip
+                // Mini hover tooltip (drawn after the ping pill so nothing covers it).
                 if (!m_dragging && overBar)
                 {
                     string tip = null;
@@ -1784,7 +2119,7 @@ namespace SpeedMod
                     }
                     else if (speedRect.Contains(mouse)) tip = ModEntry.Loc("Сброс x1 / возврат · колёсико ±0.25", "Reset x1 / toggle · wheel ±0.25");
                     else if (recRect.Contains(mouse)) tip = cd > 0f
-                        ? (ModEntry.Loc("Подождите ", "Wait ") + cd.ToString("0.0") + ModEntry.Loc(" с", "s"))
+                        ? (ModEntry.Loc("Подождите ", "Wait ") + cd.ToString("0.0", CultureInfo.InvariantCulture) + ModEntry.Loc(" с", "s"))
                         : ModEntry.Loc("Переподключиться к матчу", "Reconnect to match");
                     else if (showBgBtn && bgRect.Contains(mouse)) tip = ModEntry.Loc("Помощник БГ (F6)", "BG Helper (F6)");
                     else if (gripRect.Contains(mouse)) tip = lockPos
@@ -1793,12 +2128,18 @@ namespace SpeedMod
 
                     if (tip != null)
                     {
-                        DrawTooltip(barRect, tip, scale);
+                        m_pendingTip = tip;
+                        m_pendingTipAnchor = barRect;
+                        m_pendingTipScale = scale;
                     }
                 }
             }
             finally
             {
+                if (swapped && skin != null)
+                {
+                    skin.font = prevFont;
+                }
                 GUI.color = prevColor;
             }
             return barRect;
@@ -1814,82 +2155,183 @@ namespace SpeedMod
                 return;
             }
 
-            m_tipStyle.fontSize = Mathf.RoundToInt(10.5f * scale);
-            Vector2 sz = m_tipStyle.CalcSize(new GUIContent(text));
-            float w = Math.Max(Mathf.Round(96f * scale), sz.x + Mathf.Round(18f * scale));
-            float h = Mathf.Round(20f * scale);
-
-            float x;
-            float y;
-            if (barRect.width > 1f)
-            {
-                x = Mathf.Clamp(barRect.xMax - w, 4f, Math.Max(4f, Screen.width - w - 4f));
-                y = (barRect.yMax + h + 6f < Screen.height) ? (barRect.yMax + Mathf.Round(4f * scale)) : (barRect.y - h - Mathf.Round(4f * scale));
-            }
-            else
-            {
-                x = Mathf.Clamp(settings.OverlayX * Screen.width, 4f, Math.Max(4f, Screen.width - w - 4f));
-                y = Mathf.Clamp(settings.OverlayY * Screen.height, 4f, Math.Max(4f, Screen.height - h - 4f));
-            }
-
             float alpha = Mathf.Clamp(settings.OverlayOpacity * 0.92f, 0.35f, 1.0f);
             int ms = NetworkPingTracker.LastPingMs;
             int failPct = NetworkPingTracker.FailedPercent;
-            Color txtCol;
-            if (ms < 0 || failPct >= 40)
+            int level = CapsuleLayout.SignalLevel(ms, failPct);
+
+            Font capFont = GetCapsuleFont();
+            if (capFont != null && !FontHasAll(capFont, text))
             {
-                txtCol = new Color(0.94f, 0.42f, 0.44f, alpha);
-            }
-            else if (ms >= 140 || failPct > 0)
-            {
-                txtCol = new Color(0.96f, 0.46f, 0.44f, alpha);
-            }
-            else if (ms >= 75)
-            {
-                txtCol = new Color(0.96f, 0.78f, 0.34f, alpha);
-            }
-            else
-            {
-                txtCol = new Color(0.36f, 0.86f, 0.62f, alpha);
+                capFont = null;
             }
 
             GUI.depth = -1001;
             Color prev = GUI.color;
+            GUISkin skin = GUI.skin;
+            Font prevFont = skin != null ? skin.font : null;
+            bool swapped = false;
+            TextAnchor prevAnchor = m_textStyle.alignment;
             try
             {
+                if (skin != null && capFont != null && prevFont != capFont)
+                {
+                    skin.font = capFont;
+                    swapped = true;
+                }
+                m_textStyle.fontStyle = capFont != null ? FontStyle.Normal : FontStyle.Bold;
+                m_textStyle.alignment = TextAnchor.MiddleLeft;
+                int size = Mathf.RoundToInt(CapsuleLayout.PingFont * scale);
+                m_textStyle.fontSize = size;
+                float textW = m_textStyle.CalcSize(new GUIContent(text)).x;
+
+                CapRect pr = CapsuleLayout.PingRect(ToCap(barRect), barRect.width > 1f, textW, scale,
+                    Screen.width, Screen.height, settings.OverlayX * Screen.width, settings.OverlayY * Screen.height);
+                Rect r = ToRect(pr);
+
                 GUI.color = new Color(1f, 1f, 1f, alpha);
-                GUI.DrawTexture(new Rect(x, y, w, h), m_tooltipTex, ScaleMode.StretchToFill, true);
-                m_tipStyle.normal.textColor = txtCol;
-                GUI.Label(new Rect(x, y, w, h), text, m_tipStyle);
+                Texture2D pill = Skin("ping_bar");
+                if (pill != null)
+                {
+                    DrawSliced(r, pill, "ping_bar");
+                }
+                else
+                {
+                    DrawThreeSlice(r, m_tooltipTex, 12f, 12f);
+                }
+
+                Texture2D sig = Skin(level == 0 ? "signal_good" : (level == 1 ? "signal_mid" : "signal_bad"));
+                float icon = Mathf.Round(CapsuleLayout.PingIcon * scale);
+                float textX = r.x + CapsuleLayout.PingTextX(scale);
+                if (sig != null)
+                {
+                    GUI.DrawTexture(new Rect(r.x + Mathf.Round(CapsuleLayout.PingPadL * scale),
+                        Mathf.Round(r.y + (r.height - icon) * 0.5f), icon, icon), sig, ScaleMode.ScaleToFit, true);
+                }
+                else
+                {
+                    textX = r.x + Mathf.Round(CapsuleLayout.PingPadR * scale);
+                }
+
+                Color txtCol = level == 0
+                    ? new Color(0.98f, 0.91f, 0.74f, 1f)
+                    : (level == 1 ? new Color(1f, 0.80f, 0.40f, 1f) : new Color(1f, 0.56f, 0.50f, 1f));
+                DrawText(new Rect(textX, r.y - Mathf.Round(0.5f * scale), r.xMax - textX, r.height), text, size, txtCol,
+                    new Color(0.08f, 0.04f, 0.02f, 0.92f), Mathf.Max(1f, Mathf.Round(scale)));
             }
             finally
             {
+                m_textStyle.alignment = prevAnchor;
+                if (swapped && skin != null)
+                {
+                    skin.font = prevFont;
+                }
                 GUI.color = prev;
             }
         }
 
-        private void DrawStepButton(Rect rect, Texture2D icon, bool enabled, bool pressed, Vector2 mouse, float scale)
+        private void DrawGemButton(Rect rect, bool blue, Texture2D glyph, Texture2D fallbackIcon, string fallbackText,
+            bool enabled, bool hovered, bool pressed, bool active, bool dim, float scale)
         {
-            bool hovered = enabled && !m_dragging && rect.Contains(mouse);
-            Texture2D bg = !enabled ? m_btnDisabled : (pressed && hovered ? m_btnDown : (hovered ? m_btnHover : m_btnNormal));
-            GUI.color = new Color(1f, 1f, 1f, m_alpha);
-            GUI.DrawTexture(rect, bg, ScaleMode.StretchToFill, true);
+            int state = !enabled ? 3 : (pressed ? 2 : ((hovered || active) ? 1 : 0));
+            Texture2D bg = Skin(blue ? BlueKeys[state] : AmberKeys[state]);
+            if (bg == null && state == 3)
+            {
+                bg = Skin(blue ? BlueKeys[0] : AmberKeys[0]);
+            }
 
-            GUI.color = enabled
-                ? new Color(0.95f, 0.97f, 1f, m_alpha)
-                : new Color(0.45f, 0.50f, 0.60f, m_alpha * 0.7f);
-            DrawCenteredIcon(rect, icon, Mathf.Round(14f * scale));
+            bool greyBase = dim || (state == 3 && (blue || Skin(AmberKeys[3]) == null));
+            if (bg != null)
+            {
+                GUI.color = greyBase ? new Color(0.55f, 0.56f, 0.60f, m_alpha) : new Color(1f, 1f, 1f, m_alpha);
+                GUI.DrawTexture(rect, bg, ScaleMode.StretchToFill, true);
+            }
+            else
+            {
+                Texture2D fb;
+                if (blue)
+                {
+                    fb = dim ? m_btnAmber : (pressed ? m_btnBlueDown : (hovered ? m_btnBlueHover : m_btnBlueNormal));
+                }
+                else
+                {
+                    fb = !enabled ? m_btnDisabled : (pressed ? m_btnDown : (active ? m_btnAmber : (hovered ? m_btnHover : m_btnNormal)));
+                }
+                GUI.color = new Color(1f, 1f, 1f, m_alpha);
+                GUI.DrawTexture(rect, fb, ScaleMode.StretchToFill, true);
+            }
+
+            float off = pressed ? Mathf.Max(1f, Mathf.Round(scale)) : 0f;
+            if (glyph != null)
+            {
+                float gs = Mathf.Round(rect.height * CapsuleLayout.GlyphFrac);
+                Rect gr = new Rect(Mathf.Round(rect.x + (rect.width - gs) * 0.5f), Mathf.Round(rect.y + (rect.height - gs) * 0.5f) + off, gs, gs);
+                GUI.color = !enabled
+                    ? new Color(0.62f, 0.62f, 0.62f, m_alpha * 0.75f)
+                    : (dim ? new Color(0.72f, 0.72f, 0.76f, m_alpha * 0.70f) : new Color(1f, 1f, 1f, m_alpha));
+                GUI.DrawTexture(gr, glyph, ScaleMode.ScaleToFit, true);
+            }
+            else if (fallbackIcon != null)
+            {
+                GUI.color = !enabled
+                    ? new Color(0.45f, 0.50f, 0.60f, m_alpha * 0.7f)
+                    : (dim ? new Color(1f, 0.93f, 0.76f, m_alpha * 0.8f) : new Color(1f, 0.90f, 0.62f, m_alpha));
+                DrawCenteredIcon(new Rect(rect.x, rect.y + off, rect.width, rect.height), fallbackIcon, Mathf.Round(rect.height * 0.46f));
+            }
+            else if (fallbackText != null)
+            {
+                GUI.color = new Color(1f, 1f, 1f, m_alpha);
+                DrawText(new Rect(rect.x, rect.y + off, rect.width, rect.height), fallbackText,
+                    Mathf.RoundToInt(CapsuleLayout.PlaqueFont * scale),
+                    active ? new Color(1f, 0.94f, 0.70f, 1f) : new Color(1f, 0.84f, 0.50f, 1f),
+                    new Color(0.10f, 0.04f, 0.0f, 0.9f), Mathf.Max(1f, Mathf.Round(scale)));
+            }
+        }
+
+        private void DrawText(Rect r, string text, int size, Color color, Color shadowColor, float shadowOffset)
+        {
+            Color baseColor = GUI.color;
+            m_textStyle.fontSize = Math.Max(6, size);
+            m_textStyle.normal.textColor = shadowColor;
+            GUI.Label(new Rect(r.x + shadowOffset, r.y + shadowOffset, r.width, r.height), text, m_textStyle);
+            m_textStyle.normal.textColor = color;
+            GUI.Label(r, text, m_textStyle);
+            GUI.color = baseColor;
+        }
+
+        private int FitSpeedFont(string text, int baseSize, float maxW)
+        {
+            if (text == m_speedText && baseSize == m_speedFontBase && Mathf.Abs(maxW - m_speedFitW) < 0.5f)
+            {
+                return m_speedFont;
+            }
+            int size = baseSize;
+            while (size > 8)
+            {
+                m_textStyle.fontSize = size;
+                if (m_textStyle.CalcSize(new GUIContent(text)).x <= maxW)
+                {
+                    break;
+                }
+                size--;
+            }
+            m_speedText = text;
+            m_speedFontBase = baseSize;
+            m_speedFitW = maxW;
+            m_speedFont = size;
+            return size;
         }
 
         private void DrawCenteredIcon(Rect rect, Texture2D icon, float iconSize)
         {
-            float x = rect.x + (rect.width - iconSize) * 0.5f;
-            float y = rect.y + (rect.height - iconSize) * 0.5f;
+            float x = Mathf.Round(rect.x + (rect.width - iconSize) * 0.5f);
+            float y = Mathf.Round(rect.y + (rect.height - iconSize) * 0.5f);
             GUI.DrawTexture(new Rect(x, y, iconSize, iconSize), icon, ScaleMode.ScaleToFit, true);
         }
 
         private void DrawTooltip(Rect barRect, string text, float scale)
         {
+            EnsureAssets();
             GUISkin skin = GUI.skin;
             Font prevFont = skin != null ? skin.font : null;
             Font cyrFont = BgOverlayDrawer.GetCyrillicFont();
@@ -1897,23 +2339,32 @@ namespace SpeedMod
             {
                 skin.font = cyrFont;
             }
+            Color prevColor = GUI.color;
             try
             {
-                m_tipStyle.fontSize = Mathf.RoundToInt(11f * scale);
+                m_tipStyle.fontSize = Mathf.RoundToInt(CapsuleLayout.TipFont * scale);
                 Vector2 sz = m_tipStyle.CalcSize(new GUIContent(text));
-                float w = sz.x + Mathf.Round(16f * scale);
-                float h = Mathf.Round(22f * scale);
-                float x = Mathf.Clamp(barRect.x + (barRect.width - w) * 0.5f, 4f, Mathf.Max(4f, Screen.width - w - 4f));
-                float y = (barRect.yMax + h + 8f < Screen.height) ? (barRect.yMax + 4f) : (barRect.y - h - 4f);
+                Rect tipRect = ToRect(CapsuleLayout.TipRect(ToCap(barRect), sz.x, scale, Screen.width, Screen.height));
 
-                Rect tipRect = new Rect(x, y, w, h);
-                GUI.color = new Color(1f, 1f, 1f, 0.95f);
-                GUI.DrawTexture(tipRect, m_tooltipTex, ScaleMode.StretchToFill, true);
-                m_tipStyle.normal.textColor = new Color(0.93f, 0.95f, 0.99f, 1f);
+                GUI.color = new Color(1f, 1f, 1f, 0.97f);
+                Texture2D tipArt = Skin("tooltip");
+                if (tipArt != null)
+                {
+                    DrawSliced(tipRect, tipArt, "tooltip");
+                }
+                else
+                {
+                    DrawThreeSlice(tipRect, m_tooltipTex, 12f, 12f);
+                }
+                float so = Mathf.Max(1f, Mathf.Round(scale));
+                m_tipStyle.normal.textColor = new Color(0.05f, 0.03f, 0.01f, 0.9f);
+                GUI.Label(new Rect(tipRect.x + so, tipRect.y + so, tipRect.width, tipRect.height), text, m_tipStyle);
+                m_tipStyle.normal.textColor = new Color(0.98f, 0.92f, 0.78f, 1f);
                 GUI.Label(tipRect, text, m_tipStyle);
             }
             finally
             {
+                GUI.color = prevColor;
                 if (skin != null && prevFont != null && skin.font != prevFont)
                 {
                     skin.font = prevFont;
@@ -1921,9 +2372,366 @@ namespace SpeedMod
             }
         }
 
+        // ---------------------------------------------------------------------
+        // 3-slice drawing without GUI.DrawTextureWithTexCoords (stripped in HS 37.2):
+        // every segment draws the whole texture inside a clipping group.
+
+        private void DrawSliced(Rect dest, Texture2D tex, string sliceKey)
+        {
+            float capL;
+            float capR;
+            CapsuleLayout.SliceCaps(sliceKey, tex.width, tex.height, out capL, out capR);
+            DrawThreeSlice(dest, tex, capL, capR);
+        }
+
+        private void DrawThreeSlice(Rect dest, Texture2D tex, float capL, float capR)
+        {
+            if (tex == null || dest.width < 1f || dest.height < 1f)
+            {
+                return;
+            }
+            float tw = tex.width;
+            float th = tex.height;
+            float dl;
+            float dr;
+            CapsuleLayout.SliceDest(dest.width, dest.height, tex.width, tex.height, capL, capR, out dl, out dr);
+            float k = dest.height / th;
+            float fullW = tw * k;
+
+            if (dl > 0f)
+            {
+                DrawClipped(new Rect(dest.x, dest.y, dl, dest.height), tex, new Rect(0f, 0f, capL > 0f ? tw * (dl / capL) : fullW, dest.height));
+            }
+            if (dr > 0f)
+            {
+                float rw = capR > 0f ? tw * (dr / capR) : fullW;
+                DrawClipped(new Rect(dest.xMax - dr, dest.y, dr, dest.height), tex, new Rect(dr - rw, 0f, rw, dest.height));
+            }
+            float midDest = dest.width - dl - dr;
+            float midSrc = tw - capL - capR;
+            if (midDest > 0f && midSrc > 0.5f)
+            {
+                float sx = midDest / midSrc;
+                DrawClipped(new Rect(dest.x + dl, dest.y, midDest, dest.height), tex, new Rect(-capL * sx, 0f, tw * sx, dest.height));
+            }
+        }
+
+        private void DrawClipped(Rect clip, Texture2D tex, Rect inner)
+        {
+            if (m_noContent == null)
+            {
+                m_noContent = new GUIContent();
+            }
+            GUI.BeginGroup(clip, m_noContent, GUIStyle.none);
+            try
+            {
+                GUI.DrawTexture(inner, tex, ScaleMode.StretchToFill, true);
+            }
+            finally
+            {
+                GUI.EndGroup();
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // Skin loading: embedded ui.capsule.*.png -> managed PNG decode (worker thread)
+        // -> Texture2D(RGBA32, mipmaps) on the main thread. ImageConversion.LoadImage is
+        // stripped from Hearthstone's Managed DLLs, so decoding is done here.
+
+        private Texture2D Skin(string key)
+        {
+            Texture2D tex;
+            if (key != null && m_skin.TryGetValue(key, out tex) && tex != null)
+            {
+                return tex;
+            }
+            return null;
+        }
+
+        private bool EnsureSkin()
+        {
+            try
+            {
+                if (m_skinState == 0)
+                {
+                    StartSkinDecode();
+                }
+
+                if (m_skinState == 2 && !m_skinApplied)
+                {
+                    m_skinApplied = true;
+                    System.Collections.Generic.List<DecodedImage> list;
+                    lock (m_skinLock)
+                    {
+                        list = m_decoded;
+                        m_decoded = null;
+                    }
+                    if (list != null)
+                    {
+                        for (int i = 0; i < list.Count; i++)
+                        {
+                            Texture2D tex = CreateSkinTexture(list[i]);
+                            if (tex != null)
+                            {
+                                m_skin[list[i].Key] = tex;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                m_skinState = 3;
+            }
+
+            if (m_skinApplied || m_skinState == 3)
+            {
+                return true;
+            }
+            // Never hide the capsule for long: fall back to procedural art if decoding stalls.
+            return Time.realtimeSinceStartup - m_skinStart > 2.5f;
+        }
+
+        private void StartSkinDecode()
+        {
+            m_skinState = 1;
+            m_skinStart = Time.realtimeSinceStartup;
+            Assembly asm = typeof(SpeedModOverlay).Assembly;
+            try
+            {
+                ThreadPool.QueueUserWorkItem(delegate { DecodeSkinWorker(asm); });
+            }
+            catch (Exception)
+            {
+                m_skinState = 3;
+            }
+        }
+
+        private void DecodeSkinWorker(Assembly asm)
+        {
+            System.Collections.Generic.List<DecodedImage> list = new System.Collections.Generic.List<DecodedImage>();
+            try
+            {
+                string[] names = asm.GetManifestResourceNames();
+                for (int i = 0; i < names.Length; i++)
+                {
+                    string name = names[i];
+                    if (name == null || !name.StartsWith(SkinPrefix, StringComparison.Ordinal) ||
+                        !name.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        byte[] bytes = ReadResource(asm, name);
+                        int w;
+                        int h;
+                        Color32[] px = CapsulePng.Decode(bytes, out w, out h);
+                        if (px == null)
+                        {
+                            continue;
+                        }
+                        BleedTransparentEdges(px, w, h);
+                        DecodedImage di = new DecodedImage();
+                        di.Key = name.Substring(SkinPrefix.Length, name.Length - SkinPrefix.Length - 4);
+                        di.W = w;
+                        di.H = h;
+                        di.Pixels = px;
+                        list.Add(di);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+            lock (m_skinLock)
+            {
+                m_decoded = list;
+            }
+            m_skinState = 2;
+        }
+
+        private static byte[] ReadResource(Assembly asm, string name)
+        {
+            using (Stream s = asm.GetManifestResourceStream(name))
+            {
+                if (s == null)
+                {
+                    return null;
+                }
+                MemoryStream ms = new MemoryStream();
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = s.Read(buf, 0, buf.Length)) > 0)
+                {
+                    ms.Write(buf, 0, n);
+                }
+                return ms.ToArray();
+            }
+        }
+
+        private static Texture2D CreateSkinTexture(DecodedImage img)
+        {
+            if (img == null || img.Pixels == null || img.W <= 0 || img.H <= 0)
+            {
+                return null;
+            }
+            Texture2D tex = new Texture2D(img.W, img.H, TextureFormat.RGBA32, true);
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.SetPixels32(img.Pixels);
+            tex.Apply(true, true);
+            return tex;
+        }
+
+        // Fill RGB of fully transparent pixels from opaque neighbours so bilinear
+        // filtering and mipmaps don't pull dark fringes into the art edges.
+        private static void BleedTransparentEdges(Color32[] px, int w, int h)
+        {
+            int n = w * h;
+            byte[] known = new byte[n];
+            for (int i = 0; i < n; i++)
+            {
+                known[i] = px[i].a > 0 ? (byte)1 : (byte)0;
+            }
+            for (int pass = 0; pass < 4; pass++)
+            {
+                bool any = false;
+                for (int y = 0; y < h; y++)
+                {
+                    int row = y * w;
+                    for (int x = 0; x < w; x++)
+                    {
+                        int idx = row + x;
+                        if (known[idx] != 0)
+                        {
+                            continue;
+                        }
+                        int r = 0;
+                        int g = 0;
+                        int b = 0;
+                        int cnt = 0;
+                        for (int dy = -1; dy <= 1; dy++)
+                        {
+                            int yy = y + dy;
+                            if (yy < 0 || yy >= h) continue;
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                int xx = x + dx;
+                                if (xx < 0 || xx >= w || (dx == 0 && dy == 0)) continue;
+                                int j = yy * w + xx;
+                                if (known[j] == 1)
+                                {
+                                    Color32 c = px[j];
+                                    r += c.r;
+                                    g += c.g;
+                                    b += c.b;
+                                    cnt++;
+                                }
+                            }
+                        }
+                        if (cnt > 0)
+                        {
+                            px[idx] = new Color32((byte)(r / cnt), (byte)(g / cnt), (byte)(b / cnt), 0);
+                            known[idx] = 2;
+                            any = true;
+                        }
+                    }
+                }
+                if (!any)
+                {
+                    break;
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    if (known[i] == 2) known[i] = 1;
+                }
+            }
+        }
+
+        private Font GetCapsuleFont()
+        {
+            if (m_capFont != null)
+            {
+                return m_capFont;
+            }
+            float now = Time.realtimeSinceStartup;
+            if (m_fontSearches >= 12 || now < m_nextFontSearch)
+            {
+                return null;
+            }
+            m_fontSearches++;
+            m_nextFontSearch = now + 5f;
+            try
+            {
+                Font[] fonts = Resources.FindObjectsOfTypeAll<Font>();
+                Font best = null;
+                for (int i = 0; i < fonts.Length; i++)
+                {
+                    Font f = fonts[i];
+                    if (f == null || !f.dynamic)
+                    {
+                        continue;
+                    }
+                    string n = f.name;
+                    if (n == null || n.IndexOf("belwe", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        continue;
+                    }
+                    if (!f.HasCharacter('x') || !f.HasCharacter('5') || !f.HasCharacter('M'))
+                    {
+                        continue;
+                    }
+                    if (best == null || n.IndexOf("bd", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        n.IndexOf("bold", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        best = f;
+                    }
+                }
+                m_capFont = best;
+            }
+            catch (Exception)
+            {
+                m_capFont = null;
+            }
+            return m_capFont;
+        }
+
+        private bool FontHasAll(Font font, string text)
+        {
+            if (text == m_fontCheckText)
+            {
+                return m_fontCheckOk;
+            }
+            bool ok = true;
+            try
+            {
+                for (int i = 0; i < text.Length; i++)
+                {
+                    char ch = text[i];
+                    if (ch != ' ' && !font.HasCharacter(ch))
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                ok = false;
+            }
+            m_fontCheckText = text;
+            m_fontCheckOk = ok;
+            return ok;
+        }
+
         private void EnsureAssets()
         {
-            if (m_barTex != null && m_speedStyle != null)
+            if (m_barTex != null && m_textStyle != null)
             {
                 return;
             }
@@ -1968,13 +2776,16 @@ namespace SpeedMod
             m_iconReconnect = MakeReconnectIcon(48);
             m_iconGrip = MakeGripIcon(36, 48);
 
-            m_speedStyle = new GUIStyle();
-            m_speedStyle.alignment = TextAnchor.MiddleCenter;
-            m_speedStyle.fontStyle = FontStyle.Bold;
+            m_textStyle = new GUIStyle();
+            m_textStyle.alignment = TextAnchor.MiddleCenter;
+            m_textStyle.fontStyle = FontStyle.Bold;
+            m_textStyle.wordWrap = false;
+            m_textStyle.clipping = TextClipping.Overflow;
 
             m_tipStyle = new GUIStyle();
             m_tipStyle.alignment = TextAnchor.MiddleCenter;
             m_tipStyle.fontStyle = FontStyle.Normal;
+            m_tipStyle.wordWrap = false;
         }
 
         private static Texture2D MakeSolidTexture(Color c)
@@ -2196,6 +3007,515 @@ namespace SpeedMod
                     new Vector2(Vector2.Dot(pq1, pq1), s * (v1.x * e1.y - v1.y * e1.x))),
                 new Vector2(Vector2.Dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x)));
             return -Mathf.Sqrt(d.x) * Mathf.Sign(d.y);
+        }
+
+        // Minimal PNG decoder (8-bit gray/RGB/RGBA/gray+alpha/palette, non-interlaced) with
+        // an RFC 1951 inflater. Pure managed code: no System.IO.Compression / native zlib.
+        // Returns pixels bottom-up (Unity texture order) or null on any unsupported input.
+        private static class CapsulePng
+        {
+            // Built at runtime: constant primitive array initializers make csc emit
+            // __StaticArrayInitTypeSize structs whose StructLayoutAttribute ref is stripped in HS.
+            private static readonly short[] LenBase = new short[29];
+            private static readonly short[] LenExtra = new short[29];
+            private static readonly short[] DistBase = new short[30];
+            private static readonly short[] DistExtra = new short[30];
+            private const string CodeOrder = "\u0010\u0011\u0012\u0000\u0008\u0007\u0009\u0006\u000A\u0005\u000B\u0004\u000C\u0003\u000D\u0002\u000E\u0001\u000F";
+
+            static CapsulePng()
+            {
+                int b = 3;
+                for (int i = 0; i < 28; i++)
+                {
+                    LenExtra[i] = (short)(i < 8 ? 0 : (i - 4) / 4);
+                    LenBase[i] = (short)b;
+                    b += 1 << LenExtra[i];
+                }
+                LenExtra[28] = 0;
+                LenBase[28] = 258;
+                b = 1;
+                for (int i = 0; i < 30; i++)
+                {
+                    DistExtra[i] = (short)(i < 4 ? 0 : (i - 2) / 2);
+                    DistBase[i] = (short)b;
+                    b += 1 << DistExtra[i];
+                }
+            }
+
+            private sealed class Huffman
+            {
+                public readonly short[] Count = new short[16];
+                public short[] Symbol;
+            }
+
+            private sealed class Inflater
+            {
+                public byte[] Src;
+                public int Pos;
+                public int BitBuf;
+                public int BitCnt;
+                public byte[] Out;
+                public int OutLen;
+            }
+
+            public static Color32[] Decode(byte[] d, out int w, out int h)
+            {
+                w = 0;
+                h = 0;
+                if (d == null || d.Length < 45 || d[0] != 0x89 || d[1] != 0x50 || d[2] != 0x4E || d[3] != 0x47)
+                {
+                    return null;
+                }
+
+                int bitDepth = 0;
+                int colorType = -1;
+                int interlace = 0;
+                byte[] palette = null;
+                byte[] trns = null;
+                MemoryStream idat = new MemoryStream();
+                int pos = 8;
+                while (pos + 12 <= d.Length)
+                {
+                    int len = (d[pos] << 24) | (d[pos + 1] << 16) | (d[pos + 2] << 8) | d[pos + 3];
+                    int dataPos = pos + 8;
+                    if (len < 0 || dataPos + len > d.Length)
+                    {
+                        break;
+                    }
+                    byte t0 = d[pos + 4];
+                    byte t1 = d[pos + 5];
+                    byte t2 = d[pos + 6];
+                    byte t3 = d[pos + 7];
+                    if (t0 == 'I' && t1 == 'H' && t2 == 'D' && t3 == 'R' && len >= 13)
+                    {
+                        w = (d[dataPos] << 24) | (d[dataPos + 1] << 16) | (d[dataPos + 2] << 8) | d[dataPos + 3];
+                        h = (d[dataPos + 4] << 24) | (d[dataPos + 5] << 16) | (d[dataPos + 6] << 8) | d[dataPos + 7];
+                        bitDepth = d[dataPos + 8];
+                        colorType = d[dataPos + 9];
+                        interlace = d[dataPos + 12];
+                    }
+                    else if (t0 == 'P' && t1 == 'L' && t2 == 'T' && t3 == 'E')
+                    {
+                        palette = new byte[len];
+                        Buffer.BlockCopy(d, dataPos, palette, 0, len);
+                    }
+                    else if (t0 == 't' && t1 == 'R' && t2 == 'N' && t3 == 'S')
+                    {
+                        trns = new byte[len];
+                        Buffer.BlockCopy(d, dataPos, trns, 0, len);
+                    }
+                    else if (t0 == 'I' && t1 == 'D' && t2 == 'A' && t3 == 'T')
+                    {
+                        idat.Write(d, dataPos, len);
+                    }
+                    else if (t0 == 'I' && t1 == 'E' && t2 == 'N' && t3 == 'D')
+                    {
+                        break;
+                    }
+                    pos = dataPos + len + 4;
+                }
+
+                if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || bitDepth != 8 || interlace != 0)
+                {
+                    return null;
+                }
+                int channels;
+                switch (colorType)
+                {
+                    case 0: channels = 1; break;
+                    case 2: channels = 3; break;
+                    case 3: channels = 1; break;
+                    case 4: channels = 2; break;
+                    case 6: channels = 4; break;
+                    default: return null;
+                }
+                if (colorType == 3 && palette == null)
+                {
+                    return null;
+                }
+
+                int stride = w * channels;
+                byte[] raw = InflateZlib(idat.ToArray(), (stride + 1) * h);
+                if (raw == null || raw.Length < (stride + 1) * h)
+                {
+                    return null;
+                }
+
+                Color32[] result = new Color32[w * h];
+                byte[] cur = new byte[stride];
+                byte[] prev = new byte[stride];
+                for (int y = 0; y < h; y++)
+                {
+                    int rp = y * (stride + 1);
+                    int filter = raw[rp++];
+                    for (int i = 0; i < stride; i++)
+                    {
+                        int x = raw[rp + i];
+                        int a = i >= channels ? cur[i - channels] : 0;
+                        int b = prev[i];
+                        switch (filter)
+                        {
+                            case 0: break;
+                            case 1: x += a; break;
+                            case 2: x += b; break;
+                            case 3: x += (a + b) >> 1; break;
+                            case 4:
+                                {
+                                    int c = i >= channels ? prev[i - channels] : 0;
+                                    int p = a + b - c;
+                                    int pa = Math.Abs(p - a);
+                                    int pb = Math.Abs(p - b);
+                                    int pc = Math.Abs(p - c);
+                                    x += (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c);
+                                    break;
+                                }
+                            default: return null;
+                        }
+                        cur[i] = (byte)x;
+                    }
+
+                    int dst = (h - 1 - y) * w;
+                    for (int px = 0; px < w; px++)
+                    {
+                        int o = px * channels;
+                        Color32 col;
+                        switch (colorType)
+                        {
+                            case 6:
+                                col = new Color32(cur[o], cur[o + 1], cur[o + 2], cur[o + 3]);
+                                break;
+                            case 2:
+                                col = new Color32(cur[o], cur[o + 1], cur[o + 2], 255);
+                                break;
+                            case 4:
+                                col = new Color32(cur[o], cur[o], cur[o], cur[o + 1]);
+                                break;
+                            case 0:
+                                col = new Color32(cur[o], cur[o], cur[o], 255);
+                                break;
+                            default:
+                                {
+                                    int pi = cur[o];
+                                    int po = pi * 3;
+                                    if (po + 2 >= palette.Length)
+                                    {
+                                        col = new Color32(0, 0, 0, 0);
+                                    }
+                                    else
+                                    {
+                                        byte alpha = (trns != null && pi < trns.Length) ? trns[pi] : (byte)255;
+                                        col = new Color32(palette[po], palette[po + 1], palette[po + 2], alpha);
+                                    }
+                                    break;
+                                }
+                        }
+                        result[dst + px] = col;
+                    }
+
+                    byte[] tmp = prev;
+                    prev = cur;
+                    cur = tmp;
+                }
+                return result;
+            }
+
+            private static byte[] InflateZlib(byte[] src, int expected)
+            {
+                if (src == null || src.Length < 3 || (src[0] & 0x0F) != 8 || (src[1] & 0x20) != 0)
+                {
+                    return null;
+                }
+                Inflater s = new Inflater();
+                s.Src = src;
+                s.Pos = 2;
+                s.Out = new byte[Math.Max(expected, 1024)];
+                try
+                {
+                    int last;
+                    do
+                    {
+                        last = Bits(s, 1);
+                        int type = Bits(s, 2);
+                        if (type == 0)
+                        {
+                            Stored(s);
+                        }
+                        else if (type == 1)
+                        {
+                            Huffman lc;
+                            Huffman dc;
+                            FixedTables(out lc, out dc);
+                            Codes(s, lc, dc);
+                        }
+                        else if (type == 2)
+                        {
+                            Dynamic(s);
+                        }
+                        else
+                        {
+                            return null;
+                        }
+                    }
+                    while (last == 0);
+                }
+                catch (Exception)
+                {
+                    return null;
+                }
+                if (s.OutLen == s.Out.Length)
+                {
+                    return s.Out;
+                }
+                byte[] trimmed = new byte[s.OutLen];
+                Buffer.BlockCopy(s.Out, 0, trimmed, 0, s.OutLen);
+                return trimmed;
+            }
+
+            private static int Bits(Inflater s, int need)
+            {
+                int val = s.BitBuf;
+                while (s.BitCnt < need)
+                {
+                    if (s.Pos >= s.Src.Length)
+                    {
+                        throw new Exception("png: out of input");
+                    }
+                    val |= s.Src[s.Pos++] << s.BitCnt;
+                    s.BitCnt += 8;
+                }
+                s.BitBuf = val >> need;
+                s.BitCnt -= need;
+                return val & ((1 << need) - 1);
+            }
+
+            private static void Put(Inflater s, byte b)
+            {
+                if (s.OutLen >= s.Out.Length)
+                {
+                    Grow(s, 1);
+                }
+                s.Out[s.OutLen++] = b;
+            }
+
+            private static void Grow(Inflater s, int extra)
+            {
+                int size = Math.Max(s.Out.Length * 2, s.OutLen + extra);
+                byte[] n = new byte[size];
+                Buffer.BlockCopy(s.Out, 0, n, 0, s.OutLen);
+                s.Out = n;
+            }
+
+            private static void Stored(Inflater s)
+            {
+                s.BitBuf = 0;
+                s.BitCnt = 0;
+                if (s.Pos + 4 > s.Src.Length)
+                {
+                    throw new Exception("png: stored header");
+                }
+                int len = s.Src[s.Pos] | (s.Src[s.Pos + 1] << 8);
+                int nlen = s.Src[s.Pos + 2] | (s.Src[s.Pos + 3] << 8);
+                s.Pos += 4;
+                if (len != (~nlen & 0xFFFF) || s.Pos + len > s.Src.Length)
+                {
+                    throw new Exception("png: stored length");
+                }
+                if (s.OutLen + len > s.Out.Length)
+                {
+                    Grow(s, len);
+                }
+                Buffer.BlockCopy(s.Src, s.Pos, s.Out, s.OutLen, len);
+                s.OutLen += len;
+                s.Pos += len;
+            }
+
+            private static void Build(Huffman hf, byte[] lengths, int offset, int n)
+            {
+                hf.Symbol = new short[n];
+                for (int i = 0; i < 16; i++)
+                {
+                    hf.Count[i] = 0;
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    hf.Count[lengths[offset + i]]++;
+                }
+                hf.Count[0] = 0;
+                short[] offs = new short[16];
+                for (int len = 1; len < 15; len++)
+                {
+                    offs[len + 1] = (short)(offs[len] + hf.Count[len]);
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    int l = lengths[offset + i];
+                    if (l != 0)
+                    {
+                        hf.Symbol[offs[l]++] = (short)i;
+                    }
+                }
+            }
+
+            private static int DecodeSym(Inflater s, Huffman hf)
+            {
+                int code = 0;
+                int first = 0;
+                int index = 0;
+                for (int len = 1; len < 16; len++)
+                {
+                    code |= Bits(s, 1);
+                    int count = hf.Count[len];
+                    if (code - count < first)
+                    {
+                        return hf.Symbol[index + (code - first)];
+                    }
+                    index += count;
+                    first += count;
+                    first <<= 1;
+                    code <<= 1;
+                }
+                throw new Exception("png: bad code");
+            }
+
+            private static void Codes(Inflater s, Huffman lc, Huffman dc)
+            {
+                for (;;)
+                {
+                    int sym = DecodeSym(s, lc);
+                    if (sym < 256)
+                    {
+                        Put(s, (byte)sym);
+                    }
+                    else if (sym == 256)
+                    {
+                        return;
+                    }
+                    else
+                    {
+                        sym -= 257;
+                        if (sym >= 29)
+                        {
+                            throw new Exception("png: bad length");
+                        }
+                        int len = LenBase[sym] + Bits(s, LenExtra[sym]);
+                        int ds = DecodeSym(s, dc);
+                        if (ds >= 30)
+                        {
+                            throw new Exception("png: bad distance");
+                        }
+                        int dist = DistBase[ds] + Bits(s, DistExtra[ds]);
+                        if (dist > s.OutLen)
+                        {
+                            throw new Exception("png: distance too far");
+                        }
+                        if (s.OutLen + len > s.Out.Length)
+                        {
+                            Grow(s, len);
+                        }
+                        byte[] o = s.Out;
+                        int p = s.OutLen;
+                        for (int i = 0; i < len; i++)
+                        {
+                            o[p] = o[p - dist];
+                            p++;
+                        }
+                        s.OutLen = p;
+                    }
+                }
+            }
+
+            private static Huffman s_fixedLen;
+            private static Huffman s_fixedDist;
+            private static readonly object s_fixedLock = new object();
+
+            private static void FixedTables(out Huffman lc, out Huffman dc)
+            {
+                lock (s_fixedLock)
+                {
+                    if (s_fixedLen == null)
+                    {
+                        byte[] l = new byte[320];
+                        int i = 0;
+                        for (; i < 144; i++) l[i] = 8;
+                        for (; i < 256; i++) l[i] = 9;
+                        for (; i < 280; i++) l[i] = 7;
+                        for (; i < 288; i++) l[i] = 8;
+                        Huffman fl = new Huffman();
+                        Build(fl, l, 0, 288);
+                        for (i = 0; i < 30; i++) l[i] = 5;
+                        Huffman fd = new Huffman();
+                        Build(fd, l, 0, 30);
+                        s_fixedDist = fd;
+                        s_fixedLen = fl;
+                    }
+                    lc = s_fixedLen;
+                    dc = s_fixedDist;
+                }
+            }
+
+            private static void Dynamic(Inflater s)
+            {
+                int nlen = Bits(s, 5) + 257;
+                int ndist = Bits(s, 5) + 1;
+                int ncode = Bits(s, 4) + 4;
+                if (nlen > 286 || ndist > 30)
+                {
+                    throw new Exception("png: bad counts");
+                }
+                byte[] lengths = new byte[320];
+                for (int i = 0; i < ncode; i++)
+                {
+                    lengths[(int)CodeOrder[i]] = (byte)Bits(s, 3);
+                }
+                Huffman lencode = new Huffman();
+                Build(lencode, lengths, 0, 19);
+
+                int index = 0;
+                while (index < nlen + ndist)
+                {
+                    int sym = DecodeSym(s, lencode);
+                    if (sym < 16)
+                    {
+                        lengths[index++] = (byte)sym;
+                    }
+                    else
+                    {
+                        int len = 0;
+                        int rep;
+                        if (sym == 16)
+                        {
+                            if (index == 0)
+                            {
+                                throw new Exception("png: repeat without length");
+                            }
+                            len = lengths[index - 1];
+                            rep = 3 + Bits(s, 2);
+                        }
+                        else if (sym == 17)
+                        {
+                            rep = 3 + Bits(s, 3);
+                        }
+                        else
+                        {
+                            rep = 11 + Bits(s, 7);
+                        }
+                        if (index + rep > nlen + ndist)
+                        {
+                            throw new Exception("png: too many lengths");
+                        }
+                        while (rep-- > 0)
+                        {
+                            lengths[index++] = (byte)len;
+                        }
+                    }
+                }
+
+                Huffman lc = new Huffman();
+                Build(lc, lengths, 0, nlen);
+                Huffman dc = new Huffman();
+                Build(dc, lengths, nlen, ndist);
+                Codes(s, lc, dc);
+            }
         }
     }
 
