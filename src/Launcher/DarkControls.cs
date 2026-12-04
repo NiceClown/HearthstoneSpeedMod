@@ -3327,8 +3327,8 @@ namespace SpeedModLauncher
                 ep.AddEllipse(gem);
                 using (PathGradientBrush pb = new PathGradientBrush(ep))
                 {
-                    pb.CenterColor = _lit ? Color.FromArgb(78, 206, 196) : Color.FromArgb(44, 84, 82);
-                    pb.SurroundColors = new Color[] { _lit ? Color.FromArgb(6, 52, 58) : Color.FromArgb(10, 22, 22) };
+                    pb.CenterColor = _lit ? Color.FromArgb(104, 232, 220) : Color.FromArgb(56, 152, 146);
+                    pb.SurroundColors = new Color[] { _lit ? Color.FromArgb(6, 62, 68) : Color.FromArgb(8, 46, 50) };
                     pb.CenterPoint = new PointF(cx - gemR * 0.15f, cy - gemR * 0.25f);
                     g.FillPath(pb, ep);
                 }
