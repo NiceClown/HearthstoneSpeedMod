@@ -94,6 +94,26 @@ foreach ($file in @($unityCore, $unityInput, $unityJson, $unityImgui, $unityText
     if (-not (Test-Path $file)) { throw "Missing build dependency: $file" }
 }
 
+# Hearthstone-style UI art (see tools/slice_assets.ps1). Every file in
+# src\Assets\ui\launcher is embedded into SpeedModLauncher.exe as
+# ui.launcher.<file>; every file in src\Assets\ui\capsule into SpeedMod.dll as
+# ui.capsule.<file>.
+function Get-UiResourceArgs {
+    param([string]$Folder, [string]$Prefix)
+
+    $dir = Join-Path $root $Folder
+    $list = @()
+    if (Test-Path $dir) {
+        foreach ($f in (Get-ChildItem $dir -File | Sort-Object Name)) {
+            $list += "/resource:$($f.FullName),$Prefix.$($f.Name)"
+        }
+    }
+    return ,$list
+}
+$uiLauncherRes = Get-UiResourceArgs 'src\Assets\ui\launcher' 'ui.launcher'
+$uiCapsuleRes = Get-UiResourceArgs 'src\Assets\ui\capsule' 'ui.capsule'
+Write-Host "UI art resources: launcher $($uiLauncherRes.Count), capsule $($uiCapsuleRes.Count)"
+
 function Invoke-Csc {
     param([string[]]$Arguments, [string]$What)
 
@@ -102,13 +122,13 @@ function Invoke-Csc {
 }
 
 Write-Host 'Building SpeedMod.dll ...'
-Invoke-Csc -What 'SpeedMod.dll' -Arguments @(
+Invoke-Csc -What 'SpeedMod.dll' -Arguments (@(
     '/nologo', '/target:library', '/optimize+',
     "/out:$dist\SpeedMod.dll",
     "/r:$unityCore", "/r:$unityInput", "/r:$unityJson", "/r:$unityImgui", "/r:$unityText",
     (Join-Path $root 'src\SpeedMod\SpeedMod.cs'),
     (Join-Path $root 'src\SpeedMod\BgRuntime.cs')
-)
+) + $uiCapsuleRes)
 
 Write-Host 'Auditing SpeedMod.dll references against Hearthstone Managed DLLs ...'
 Add-Type -Path $cecil
@@ -172,7 +192,7 @@ Invoke-Csc -What 'SpeedModPatcher.exe' -Arguments @(
 Write-Host 'Building SpeedModLauncher.exe ...'
 # The launcher embeds SpeedMod.dll, Mono.Cecil.dll and the icon, so it can be
 # distributed as one portable file. SpeedModPatcher.exe still needs its files.
-Invoke-Csc -What 'SpeedModLauncher.exe' -Arguments @(
+Invoke-Csc -What 'SpeedModLauncher.exe' -Arguments (@(
     '/nologo', '/target:winexe', '/optimize+',
     "/out:$dist\SpeedModLauncher.exe",
     '/r:System.dll', '/r:System.Core.dll',
@@ -191,7 +211,7 @@ Invoke-Csc -What 'SpeedModLauncher.exe' -Arguments @(
     $darkControls,
     $bgBrowser,
     (Join-Path $root 'src\Launcher\Launcher.cs')
-)
+) + $uiLauncherRes)
 
 Copy-Item $cecil (Join-Path $dist 'Mono.Cecil.dll') -Force
 

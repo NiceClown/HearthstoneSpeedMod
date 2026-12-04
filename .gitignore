@@ -12,3 +12,6 @@ make_test_copy.ps1
 .vs/
 bin/
 obj/
+
+# Raw AI-generated art sheets (final assets live in src/Assets/ui)
+art_src/
