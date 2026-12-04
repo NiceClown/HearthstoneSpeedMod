@@ -165,7 +165,7 @@ $layoutCode
                 sf.LineAlignment = StringAlignment.Center;
                 sf.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.NoClip;
                 using (Brush sb = new SolidBrush(shadow)) g.DrawString(text, f, sb, new RectangleF(r.X + dx, r.Y + dy, r.W, r.H), sf);
-                using (Brush tb = new SolidBrush(col)) g.DrawString(text, f, tb, new RectangleF(r.X, r.Y, r.W, r.H), sf);
+                using (Brush tb = new SolidBrush(Color.FromArgb((int)Math.Min(255f, col.A + (255 - col.A) * 0.6f), col))) g.DrawString(text, f, tb, new RectangleF(r.X, r.Y, r.W, r.H), sf);
             }
         }
 
@@ -195,6 +195,7 @@ $layoutCode
             float baseA = Math.Max(0.35f, Math.Min(1f, st.Opacity));
             float al = hoverBar ? baseA : Math.Max(0.30f, Math.Min(1f, baseA * 0.85f));
             float shadow = Math.Max(1f, (float)Math.Round(scale));
+            float engrave = Math.Max(1f, (float)Math.Floor(scale));
 
             Sliced(g, S("bar"), lay.Bar, "bar", 1, 1, 1, al);
             if (st.Locked) Fit(g, S("grip"), lay.Grip, 0.62f, 0.58f, 0.52f, al * 0.55f); else Fit(g, S("grip"), lay.Grip, 1, 1, 1, al);
@@ -223,7 +224,7 @@ $layoutCode
             Bitmap maxArt = S(atMax ? "plaque_gold_active" : (maxH ? "plaque_gold_hover" : "plaque_gold_normal")) ?? S("plaque_gold_normal");
             float k = maxH && st.Pressed ? 0.84f : 1f;
             Sliced(g, maxArt, lay.Max, "plaque_gold", k, k, k, al);
-            Text(g, lay.Max, "MAX", plaque, atMax ? C(0.26f, 0.09f, 0.0f, al) : C(0.20f, 0.10f, 0.03f, al), C(1f, 0.93f, 0.70f, 0.45f * al), 0f, shadow, false, true);
+            Text(g, lay.Max, "MAX", plaque, atMax ? C(0.15f, 0.07f, 0.02f, al) : C(0.17f, 0.09f, 0.03f, al), C(1f, 0.906f, 0.66f, 0.36f * al), 0f, engrave, false, true);
 
             bool autoActive = st.AutoOn && !st.AutoOverride;
             bool ramp = autoActive && st.AutoRamp;
@@ -236,7 +237,7 @@ $layoutCode
             if (!autoActive && ah) Sliced(g, S("plaque_teal_hover"), lay.Auto, "plaque_teal", 1, 1, 1, al * 0.30f);
             Color autoCol = autoActive ? C(0.97f, 1f, 0.95f, al) : (st.AutoOn && st.AutoOverride ? C(1f, 0.80f, 0.40f, al) : (ah ? C(0.96f, 0.93f, 0.86f, al) : C(0.80f, 0.76f, 0.68f, al)));
             string autoLabel = st.AutoOverride ? "AUTO*" : "AUTO";
-            if (rampArt != null) Text(g, lay.Auto, autoLabel, plaque, C(0.26f, 0.09f, 0.0f, al), C(1f, 0.93f, 0.70f, 0.45f * al), 0f, shadow, false, true);
+            if (rampArt != null) Text(g, lay.Auto, autoLabel, plaque, C(0.15f, 0.07f, 0.02f, al), C(1f, 0.906f, 0.66f, 0.36f * al), 0f, engrave, false, true);
             else Text(g, lay.Auto, autoLabel, plaque, autoCol, C(0.02f, 0.06f, 0.06f, 0.9f * al), shadow, false, true);
 
             Fit(g, S("divider_v"), lay.Div, 1, 1, 1, al);

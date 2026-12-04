@@ -1495,7 +1495,7 @@ namespace SpeedMod
             public const float GripW = 10f;
             public const float GripH = 26f;
             public const float GemD = 34f;
-            public const float MedW = 62f;
+            public const float MedW = 66f;
             public const float MedH = 46f;
             public const float MaxW = 56f;
             public const float MaxH = 26f;
@@ -1508,8 +1508,8 @@ namespace SpeedMod
             public const float GlyphFrac = 0.60f; // glyph size relative to gem diameter
             public const float BookGlyphFrac = 0.72f; // BG tome glyph (more detail)
             public const float SpeedFont = 18f;
-            public const float SpeedTextFrac = 0.60f; // usable text width inside the laurel medallion
-            public const float PlaqueFont = 11.5f;
+            public const float SpeedTextFrac = 0.48f; // usable text width inside the laurel medallion
+            public const float PlaqueFont = 12f;
             public const float PingH = 26f;
             public const float PingPadL = 7f;
             public const float PingIcon = 20f;
@@ -1929,6 +1929,7 @@ namespace SpeedMod
                 }
                 m_textStyle.fontStyle = capFont != null ? FontStyle.Normal : FontStyle.Bold;
                 float shadow = Mathf.Max(1f, Mathf.Round(scale));
+                float engrave = Mathf.Max(1f, Mathf.Floor(scale));
                 bool pressedAny = m_mouseDown && !m_dragging;
 
                 // Carved wood bar with gold rims (3-slice).
@@ -2006,8 +2007,8 @@ namespace SpeedMod
                     DrawSliced(maxRect, maxArt, "plaque_gold");
                     GUI.color = new Color(1f, 1f, 1f, m_alpha);
                     DrawText(maxRect, "MAX", plaqueSize,
-                        atMax ? new Color(0.26f, 0.09f, 0.0f, 1f) : new Color(0.20f, 0.10f, 0.03f, 1f),
-                        new Color(1f, 0.93f, 0.70f, 0.45f), 0f, shadow);
+                        atMax ? new Color(0.15f, 0.07f, 0.02f, 1f) : new Color(0.17f, 0.09f, 0.03f, 1f),
+                        new Color(1f, 0.906f, 0.66f, 0.36f), 0f, engrave);
                 }
                 else
                 {
@@ -2069,8 +2070,8 @@ namespace SpeedMod
                             : (autoHovered ? new Color(0.96f, 0.93f, 0.86f, 1f) : new Color(0.80f, 0.76f, 0.68f, 1f))));
                 if (rampArt != null)
                 {
-                    DrawText(autoRect, autoLabel, plaqueSize, new Color(0.26f, 0.09f, 0.0f, 1f),
-                        new Color(1f, 0.93f, 0.70f, 0.45f), 0f, shadow);
+                    DrawText(autoRect, autoLabel, plaqueSize, new Color(0.15f, 0.07f, 0.02f, 1f),
+                        new Color(1f, 0.906f, 0.66f, 0.36f), 0f, engrave);
                 }
                 else
                 {
@@ -2317,6 +2318,8 @@ namespace SpeedMod
             m_textStyle.fontSize = Math.Max(6, size);
             m_textStyle.normal.textColor = shadowColor;
             GUI.Label(new Rect(r.x + dx, r.y + dy, r.width, r.height), text, m_textStyle);
+            // Glyphs stay more opaque than the faded plates so text never turns muddy at low alpha.
+            GUI.color = new Color(baseColor.r, baseColor.g, baseColor.b, Mathf.Min(1f, baseColor.a + (1f - baseColor.a) * 0.6f));
             m_textStyle.normal.textColor = color;
             GUI.Label(r, text, m_textStyle);
             GUI.color = baseColor;
