@@ -1491,12 +1491,12 @@ namespace SpeedMod
         {
             // Design metrics in px at 1080p with OverlayScale 1.0 (scaled by pillScale).
             public const float BarH = 44f;
-            public const float EdgePad = 24f;     // bar edge -> grip (ornamental end cap)
+            public const float EdgePad = 33f;     // bar edge -> grip (ornamental end cap)
             public const float GripW = 10f;
             public const float GripH = 26f;
             public const float GemD = 34f;
-            public const float MedW = 66f;
-            public const float MedH = 40f;
+            public const float MedW = 62f;
+            public const float MedH = 46f;
             public const float MaxW = 56f;
             public const float MaxH = 26f;
             public const float AutoW = 66f;
@@ -1505,9 +1505,10 @@ namespace SpeedMod
             public const float DivH = 32f;
             public const float GapS = 2f;         // gem <-> medallion
             public const float GapM = 5f;         // between groups
-            public const float GlyphFrac = 0.54f; // glyph size relative to gem diameter
+            public const float GlyphFrac = 0.60f; // glyph size relative to gem diameter
+            public const float BookGlyphFrac = 0.72f; // BG tome glyph (more detail)
             public const float SpeedFont = 18f;
-            public const float SpeedTextFrac = 0.58f; // usable text width inside the laurel medallion
+            public const float SpeedTextFrac = 0.60f; // usable text width inside the laurel medallion
             public const float PlaqueFont = 11.5f;
             public const float PingH = 26f;
             public const float PingPadL = 7f;
@@ -1645,11 +1646,11 @@ namespace SpeedMod
                 float c;
                 switch (key)
                 {
-                    case "bar": c = texH * 1.00f; break;
-                    case "ping_bar": c = texH * 0.62f; break;
-                    case "plaque_gold": c = texH * 0.42f; break;
-                    case "plaque_teal": c = texH * 0.48f; break;
-                    case "tooltip": c = texH * 0.32f; break;
+                    case "bar": c = 86f * texH / 96f; break;
+                    case "ping_bar": c = 40f * texH / 64f; break;
+                    case "plaque_gold": c = 26f * texH / 72f; break;
+                    case "plaque_teal": c = 30f * texH / 72f; break;
+                    case "tooltip": c = 14f * texH / 64f; break;
                     default: c = texH * 0.45f; break;
                 }
                 c = Math.Min(c, texW * 0.49f);
@@ -1730,6 +1731,7 @@ namespace SpeedMod
         private int m_speedFontBase;
         private int m_speedFont;
         private float m_speedFitW;
+        private Font m_speedFitFont;
 
         private string m_pendingTip;
         private Rect m_pendingTipAnchor;
@@ -2004,8 +2006,8 @@ namespace SpeedMod
                     DrawSliced(maxRect, maxArt, "plaque_gold");
                     GUI.color = new Color(1f, 1f, 1f, m_alpha);
                     DrawText(maxRect, "MAX", plaqueSize,
-                        atMax ? new Color(0.30f, 0.12f, 0.02f, 1f) : new Color(0.24f, 0.13f, 0.05f, 1f),
-                        new Color(1f, 0.92f, 0.66f, 0.55f), shadow);
+                        atMax ? new Color(0.26f, 0.09f, 0.0f, 1f) : new Color(0.20f, 0.10f, 0.03f, 1f),
+                        new Color(1f, 0.93f, 0.70f, 0.45f), 0f, shadow);
                 }
                 else
                 {
@@ -2024,9 +2026,17 @@ namespace SpeedMod
                 bool autoRamp = autoActive && autoPhase == AutoSpeedPhase.CombatRamp;
                 bool autoHovered = !m_dragging && autoRect.Contains(mouse);
                 string autoLabel = autoOverridden ? "AUTO*" : "AUTO";
+                // Combat ramp lights the plaque gold (tavern-gold plaque art; tinted teal as a fallback).
+                Texture2D rampArt = autoRamp ? Skin(autoHovered ? "plaque_gold_hover" : "plaque_gold_active") : null;
                 Texture2D autoArt = Skin(autoActive ? (autoHovered ? "plaque_teal_hover" : "plaque_teal_on") : "plaque_teal_off")
                     ?? Skin("plaque_teal_on");
-                if (autoArt != null)
+                if (rampArt != null)
+                {
+                    float k = autoHovered && pressedAny ? 0.84f : 1f;
+                    GUI.color = new Color(k, k, k, m_alpha);
+                    DrawSliced(autoRect, rampArt, "plaque_gold");
+                }
+                else if (autoArt != null)
                 {
                     float k = autoHovered && pressedAny ? 0.84f : 1f;
                     GUI.color = autoRamp ? new Color(1f * k, 0.78f * k, 0.36f * k, m_alpha) : new Color(k, k, k, m_alpha);
@@ -2057,7 +2067,15 @@ namespace SpeedMod
                         : (autoOn && autoOverridden
                             ? new Color(1f, 0.80f, 0.40f, 1f)
                             : (autoHovered ? new Color(0.96f, 0.93f, 0.86f, 1f) : new Color(0.80f, 0.76f, 0.68f, 1f))));
-                DrawText(autoRect, autoLabel, plaqueSize, autoCol, new Color(0.02f, 0.06f, 0.06f, 0.9f), shadow);
+                if (rampArt != null)
+                {
+                    DrawText(autoRect, autoLabel, plaqueSize, new Color(0.26f, 0.09f, 0.0f, 1f),
+                        new Color(1f, 0.93f, 0.70f, 0.45f), 0f, shadow);
+                }
+                else
+                {
+                    DrawText(autoRect, autoLabel, plaqueSize, autoCol, new Color(0.02f, 0.06f, 0.06f, 0.9f), shadow);
+                }
 
                 // Gold vertical divider.
                 Texture2D divArt = Skin("divider_v");
@@ -2264,7 +2282,7 @@ namespace SpeedMod
             float off = pressed ? Mathf.Max(1f, Mathf.Round(scale)) : 0f;
             if (glyph != null)
             {
-                float gs = Mathf.Round(rect.height * CapsuleLayout.GlyphFrac);
+                float gs = Mathf.Round(rect.height * (fallbackText != null ? CapsuleLayout.BookGlyphFrac : CapsuleLayout.GlyphFrac));
                 Rect gr = new Rect(Mathf.Round(rect.x + (rect.width - gs) * 0.5f), Mathf.Round(rect.y + (rect.height - gs) * 0.5f) + off, gs, gs);
                 GUI.color = !enabled
                     ? new Color(0.62f, 0.62f, 0.62f, m_alpha * 0.75f)
@@ -2290,10 +2308,15 @@ namespace SpeedMod
 
         private void DrawText(Rect r, string text, int size, Color color, Color shadowColor, float shadowOffset)
         {
+            DrawText(r, text, size, color, shadowColor, shadowOffset, shadowOffset);
+        }
+
+        private void DrawText(Rect r, string text, int size, Color color, Color shadowColor, float dx, float dy)
+        {
             Color baseColor = GUI.color;
             m_textStyle.fontSize = Math.Max(6, size);
             m_textStyle.normal.textColor = shadowColor;
-            GUI.Label(new Rect(r.x + shadowOffset, r.y + shadowOffset, r.width, r.height), text, m_textStyle);
+            GUI.Label(new Rect(r.x + dx, r.y + dy, r.width, r.height), text, m_textStyle);
             m_textStyle.normal.textColor = color;
             GUI.Label(r, text, m_textStyle);
             GUI.color = baseColor;
@@ -2301,7 +2324,8 @@ namespace SpeedMod
 
         private int FitSpeedFont(string text, int baseSize, float maxW)
         {
-            if (text == m_speedText && baseSize == m_speedFontBase && Mathf.Abs(maxW - m_speedFitW) < 0.5f)
+            Font curFont = GUI.skin != null ? GUI.skin.font : null;
+            if (text == m_speedText && baseSize == m_speedFontBase && Mathf.Abs(maxW - m_speedFitW) < 0.5f && curFont == m_speedFitFont)
             {
                 return m_speedFont;
             }
@@ -2316,6 +2340,7 @@ namespace SpeedMod
                 size--;
             }
             m_speedText = text;
+            m_speedFitFont = curFont;
             m_speedFontBase = baseSize;
             m_speedFitW = maxW;
             m_speedFont = size;
