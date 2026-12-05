@@ -4,6 +4,19 @@ An independent, open-source animation speed mod and Battlegrounds overlay for He
 
 ---
 
+## Screenshots
+
+### Launcher — Overview
+![SpeedMod Launcher Overview](docs/screenshots/launcher_overview_en.png)
+
+### Launcher — Overlay & Keys
+![SpeedMod Launcher Overlay & Keys](docs/screenshots/launcher_overlay_en.png)
+
+### In-Game Speed Capsule & Ping Pill
+![In-Game Speed Capsule & Ping Pill](docs/screenshots/capsule_en.png)
+
+---
+
 ## Features
 
 ### 1. Hearthstone-Style Launcher, Animation Speed & Fast Reconnect
