@@ -303,26 +303,28 @@ $layoutCode
                 {
                     using (Bitmap src = new Bitmap(path))
                     {
-                        // Sample the rich upper blurred tavern bokeh band when using the concept art as backdrop
-                        // so the central concept overlay does not ghost behind our rendered capsule.
-                        int cropH = Math.Max(1, (int)(src.Height * 0.30));
-                        int sw = Math.Max(1, w / 16);
-                        int sh = Math.Max(1, h / 16);
+                        // Sample the pure upper tavern bokeh band (top 28%) so no central concept controls ghost behind
+                        // our rendered capsule, preserving aspect ratio and mirror-tiling smoothly on tall state sheets.
+                        int bandH = Math.Max(1, (int)(src.Height * 0.28f));
+                        int sw = Math.Max(16, w / 18);
+                        int sh = Math.Max(8, (int)Math.Round(sw * (float)bandH / Math.Max(1, src.Width)));
                         using (Bitmap small = new Bitmap(sw, sh))
                         {
                             using (Graphics gs = Graphics.FromImage(small))
                             {
                                 gs.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                                gs.DrawImage(src, new Rectangle(0, 0, sw, sh), new Rectangle(0, 0, src.Width, cropH), GraphicsUnit.Pixel);
+                                gs.DrawImage(src, new Rectangle(0, 0, sw, sh), new Rectangle(0, 0, src.Width, bandH), GraphicsUnit.Pixel);
                             }
-                            using (ImageAttributes ia = new ImageAttributes())
+                            using (TextureBrush tb = new TextureBrush(small, WrapMode.TileFlipXY))
                             {
-                                ia.SetWrapMode(WrapMode.TileFlipXY);
-                                g.DrawImage(small, new Rectangle(0, 0, w, h), 0, 0, small.Width, small.Height, GraphicsUnit.Pixel, ia);
+                                float sx = (float)w / small.Width;
+                                float sy = Math.Max(sx, (float)h / small.Height * (h <= w ? 1f : 0.35f));
+                                tb.ScaleTransform(sx, sy);
+                                g.FillRectangle(tb, 0, 0, w, h);
                             }
                         }
                     }
-                    using (Brush dark = new SolidBrush(Color.FromArgb(95, 10, 8, 16))) g.FillRectangle(dark, 0, 0, w, h);
+                    using (Brush dark = new SolidBrush(Color.FromArgb(105, 10, 8, 16))) g.FillRectangle(dark, 0, 0, w, h);
                 }
                 else
                 {

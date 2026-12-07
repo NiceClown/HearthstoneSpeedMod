@@ -1490,35 +1490,35 @@ namespace SpeedMod
         internal sealed class CapsuleLayout
         {
             // Design metrics in px at 1080p with OverlayScale 1.0 (scaled by pillScale).
-            // Sleek Apple Liquid Glass / Dynamic Island proportions (~38px pill height).
-            public const float BarH = 38f;
-            public const float EdgePadL = 13f;    // left pill edge -> 6-dot silver grip
-            public const float EdgePadR = 6f;     // right circular button -> right pill edge (concentric with R=19)
+            // Sleek Apple Liquid Glass / Dynamic Island proportions (~35px visible pill inside 40px glow frame).
+            public const float BarH = 40f;
+            public const float EdgePadL = 15f;    // left pill edge -> 6-dot silver grip
+            public const float EdgePadR = 9f;     // right circular button -> right pill edge (concentric with pill arc)
             public const float GripW = 8f;
             public const float GripH = 20f;
-            public const float GemD = 28f;
-            public const float MedW = 54f;
-            public const float MedH = 26f;        // recessed frosted speed pill inside the bar
-            public const float MaxW = 48f;
+            public const float GemD = 30f;
+            public const float MedW = 58f;
+            public const float MedH = 27f;        // recessed frosted speed pill inside the bar
+            public const float MaxW = 50f;
             public const float MaxH = 26f;
             public const float AutoW = 58f;
             public const float AutoH = 26f;
             public const float DivW = 3f;
             public const float DivH = 22f;
-            public const float GapS = 5f;         // circular button <-> recessed speed pill
-            public const float GapM = 7f;         // between groups
-            public const float GapPill = 6f;      // MAX <-> AUTO, Reconnect <-> BG
-            public const float GlyphFrac = 0.54f; // crisp thin SF-style glyph inside circular glass button
-            public const float BookGlyphFrac = 0.58f; // open-book BG glyph
+            public const float GapS = 2f;         // circular button <-> recessed speed pill (glow margins add ~5px)
+            public const float GapM = 6f;         // between groups
+            public const float GapPill = 4f;      // MAX <-> AUTO, Reconnect <-> BG
+            public const float GlyphFrac = 0.50f; // crisp thin SF-style glyph inside circular glass button
+            public const float BookGlyphFrac = 0.54f; // open-book BG glyph
             public const float SpeedFont = 15f;
-            public const float SpeedTextFrac = 0.80f; // usable text width inside the frosted speed pill
+            public const float SpeedTextFrac = 0.76f; // usable text width inside the frosted speed pill
             public const float PlaqueFont = 11f;
-            public const float PingH = 22f;
-            public const float PingPadL = 8f;
-            public const float PingIcon = 13f;
+            public const float PingH = 24f;
+            public const float PingPadL = 10f;
+            public const float PingIcon = 14f;
             public const float PingIconGap = 5f;
-            public const float PingPadR = 10f;
-            public const float PingMinW = 94f;
+            public const float PingPadR = 12f;
+            public const float PingMinW = 98f;
             public const float PingFont = 11f;
             public const float TipH = 24f;
             public const float TipPadX = 12f;
@@ -1649,8 +1649,8 @@ namespace SpeedMod
                 float c;
                 switch (key)
                 {
-                    case "bar": c = 52f * texH / 96f; break;
-                    case "ping_bar": c = 34f * texH / 64f; break;
+                    case "bar": c = 86f * texH / 96f; break;
+                    case "ping_bar": c = 40f * texH / 64f; break;
                     case "plaque_gold": c = 36f * texH / 72f; break;
                     case "plaque_teal": c = 36f * texH / 72f; break;
                     case "tooltip": c = 14f * texH / 64f; break;
