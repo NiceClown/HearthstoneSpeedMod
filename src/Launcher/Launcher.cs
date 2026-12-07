@@ -33,12 +33,12 @@ namespace SpeedModLauncher
 
     internal sealed class MainForm : Form
     {
-        // Window frame geometry (borderless Hearthstone frame painted by the form itself)
-        private const int FrameW = 8;
-        private const int TitleH = 56;
-        private const int SideW = 214;
+        // Window frame geometry (borderless quiet Apple dark glass window)
+        private const int FrameW = 1;
+        private const int TitleH = 50;
+        private const int SideW = 206;
         private static readonly Rectangle SideRect = new Rectangle(FrameW, TitleH, SideW, 620 - TitleH - FrameW);
-        private static readonly Rectangle ContentRect = new Rectangle(FrameW + SideW + 2, TitleH, 940 - FrameW * 2 - SideW - 2, 620 - TitleH - FrameW);
+        private static readonly Rectangle ContentRect = new Rectangle(FrameW + SideW + 1, TitleH, 940 - FrameW * 2 - SideW - 1, 620 - TitleH - FrameW);
 
         private const int WM_NCHITTEST = 0x84;
         private const int WM_NCLBUTTONDOWN = 0xA1;
@@ -402,21 +402,7 @@ namespace SpeedModLauncher
             g.PixelOffsetMode = pm;
         }
 
-        private static void DrawGoldRect(Graphics g, RectangleF r, float width)
-        {
-            using (Pen dark = new Pen(Color.FromArgb(230, 20, 11, 5), width + 2f))
-            {
-                g.DrawRectangle(dark, r.X, r.Y, r.Width, r.Height);
-            }
-            using (LinearGradientBrush gb = new LinearGradientBrush(RectangleF.Inflate(r, 2f, 2f),
-                Color.FromArgb(255, 226, 140), Color.FromArgb(150, 96, 30), 90f))
-            using (Pen gp = new Pen(gb, width))
-            {
-                g.DrawRectangle(gp, r.X, r.Y, r.Width, r.Height);
-            }
-        }
-
-        /// <summary>Static window art: walnut frame and title bar, sidebar, uniform content background, gold trim, corners, crest and brand.</summary>
+        /// <summary>Quiet matte obsidian window surface, 1px hairline borders, sidebar separator and top-left Apple brand.</summary>
         private Bitmap BuildBackdrop()
         {
             int w = 940;
@@ -427,37 +413,31 @@ namespace SpeedModLauncher
                 Skin.HighQuality(g);
                 Rectangle full = new Rectangle(0, 0, w, h);
 
-                // 1. carved walnut everywhere (frame, title bar, sidebar)
-                Bitmap wood = Skin.Raw("bg_wood.jpg");
-                if (wood != null)
+                // 1. Base matte obsidian
+                using (SolidBrush bg = new SolidBrush(Theme.Bg))
                 {
-                    using (TextureBrush tb = new TextureBrush(wood, WrapMode.TileFlipXY))
-                    {
-                        tb.ScaleTransform(0.6f, 0.6f);
-                        g.FillRectangle(tb, full);
-                    }
-                }
-                else
-                {
-                    Skin.PaintProcWood(g, full);
+                    g.FillRectangle(bg, full);
                 }
 
-                // 2. title bar: lit top edge, darker toward the trim
+                // 2. Top bar: quiet matte obsidian
                 Rectangle title = new Rectangle(0, 0, w, TitleH);
-                using (LinearGradientBrush tb = new LinearGradientBrush(title, Color.FromArgb(10, 255, 220, 160), Color.FromArgb(90, 0, 0, 0), 90f))
+                using (LinearGradientBrush tb = new LinearGradientBrush(title, Color.FromArgb(20, 20, 23), Color.FromArgb(15, 15, 17), 90f))
                 {
                     g.FillRectangle(tb, title);
                 }
 
-                // 3. sidebar: recessed, slightly darker walnut
-                using (SolidBrush sb = new SolidBrush(Color.FromArgb(70, 0, 0, 0)))
+                // 3. Sidebar surface (#0F0F11 from bg_wood.jpg or procedural fallback)
+                Bitmap sideBg = Skin.Cover("bg_wood.jpg", SideRect.Width, SideRect.Height);
+                if (sideBg != null)
                 {
-                    g.FillRectangle(sb, SideRect);
+                    Skin.Blit(g, sideBg, SideRect.X, SideRect.Y);
                 }
-                Skin.InnerShadow(g, SideRect, 8, 170);
-                Skin.DrawSwirlEmblem(g, SideRect.X + SideRect.Width * 0.5f, SideRect.Y + 322f, 46f);
+                else
+                {
+                    Skin.PaintProcSidebar(g, SideRect);
+                }
 
-                // 4. ONE uniform content background
+                // 4. Content surface (#141416 from bg_content.jpg or procedural fallback)
                 Bitmap content = Skin.Cover("bg_content.jpg", ContentRect.Width, ContentRect.Height);
                 if (content != null)
                 {
@@ -467,115 +447,100 @@ namespace SpeedModLauncher
                 {
                     Skin.PaintProcContent(g, ContentRect);
                 }
-                Skin.InnerShadow(g, ContentRect, 12, 190);
 
-                // 5. gold trim
-                DrawGoldRect(g, new RectangleF(1.5f, 1.5f, w - 4f, h - 4f), 2f);
-                DrawGoldRect(g, new RectangleF(SideRect.X - 1f, SideRect.Y - 1f, SideRect.Width + 1f, SideRect.Height + 1f), 1.4f);
-                DrawGoldRect(g, new RectangleF(ContentRect.X - 1f, ContentRect.Y - 1f, ContentRect.Width + 1f, ContentRect.Height + 1f), 1.6f);
-
-                // 6. ornate corners (asset is the top-left corner; mirrored for the others)
-                int cs = 64;
-                Skin.Blit(g, Skin.Corner(cs, 0), 0, 0);
-                Skin.Blit(g, Skin.Corner(cs, 1), w - cs, 0);
-                Skin.Blit(g, Skin.Corner(cs, 2), 0, h - cs);
-                Skin.Blit(g, Skin.Corner(cs, 3), w - cs, h - cs);
-
-                // 7. centered crest
-                Bitmap crest = Skin.Scaled("title_crest.png", 100, 60);
-                if (crest != null)
+                // 5. Whisper-thin 1px separators & outer hairline rim
+                using (Pen sep = new Pen(Color.FromArgb(20, 255, 255, 255), 1f))
                 {
-                    Skin.Blit(g, crest, (w - 100) / 2, -2);
+                    g.DrawLine(sep, 1, TitleH - 1, w - 2, TitleH - 1);
+                    g.DrawLine(sep, SideRect.Right, TitleH, SideRect.Right, h - 2);
                 }
-                else
+                using (Pen outer = new Pen(Color.FromArgb(24, 255, 255, 255), 1f))
                 {
-                    float cx = w * 0.5f;
-                    Skin.DrawStar(g, cx, 26f, 24f, Theme.Gold);
-                    using (SolidBrush gem = new SolidBrush(Color.FromArgb(40, 150, 200)))
-                    {
-                        g.FillEllipse(gem, cx - 11f, 15f, 22f, 22f);
-                    }
+                    g.DrawRectangle(outer, 0, 0, w - 1, h - 1);
+                }
+                using (Pen topSpec = new Pen(Color.FromArgb(34, 255, 255, 255), 1f))
+                {
+                    g.DrawLine(topSpec, 1, 0, w - 2, 0);
                 }
 
-                // 8. logo + brand + version plaque
-                Bitmap logo = Skin.Scaled("logo.png", 52, 52);
+                // 6. Top-left logo squircle + clean sans-serif brand + whisper-quiet version pill
+                Bitmap logo = Skin.Scaled("logo.png", 32, 32);
                 if (logo != null)
                 {
-                    Skin.Blit(g, logo, 9, 2);
+                    Skin.Blit(g, logo, 18, 9);
                 }
                 else
                 {
-                    Skin.DrawLogoFallback(g, new RectangleF(10f, 3f, 50f, 50f));
+                    Skin.DrawLogoFallback(g, new RectangleF(18f, 9f, 32f, 32f));
                 }
-                RectangleF brand = Skin.TextPath(g, "SpeedMod", 30f, new RectangleF(68f, 7f, 170f, 27f),
-                    Color.FromArgb(255, 242, 196), Color.FromArgb(222, 156, 56), Color.FromArgb(44, 22, 6), 3f, -1);
-                int vx = (int)Math.Ceiling(brand.Right) + 10;
-                if (brand.Width <= 0f)
-                {
-                    vx = 200;
-                }
+
+                Font brandFont = Skin.BodySemibold(13.5f);
+                Size brandSz = Skin.Measure(g, "SpeedMod", brandFont);
+                Skin.DrawText(g, "SpeedMod", brandFont, new Rectangle(58, 0, brandSz.Width + 6, TitleH),
+                    Theme.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+
                 string ver = "v" + InstallerCore.AppVersion;
-                Font vf = Skin.Serif(8.75f);
-                int vw = Skin.Measure(g, ver, vf).Width + 22;
-                Skin.Blit(g, Skin.Plate(PlateKind.Bronze, 0, vw, 22, 0), vx, 11);
-                Skin.ShadowText(g, ver, vf, new Rectangle(vx, 11, vw, 22), Theme.GoldBright, Skin.TextShadow,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                Font vf = Skin.Body(8f);
+                int vw = Skin.Measure(g, ver, vf).Width + 16;
+                int vx = 58 + brandSz.Width + 10;
+                int vh = 20;
+                int vy = (TitleH - vh) / 2 + 1;
+                RectangleF vRect = new RectangleF(vx + 0.5f, vy + 0.5f, vw - 1f, vh - 1f);
+                using (GraphicsPath vp = Theme.RoundedRect(vRect, vh * 0.5f))
+                using (SolidBrush vbg = new SolidBrush(Color.FromArgb(32, 32, 37)))
+                using (Pen vrim = new Pen(Color.FromArgb(24, 255, 255, 255), 1f))
+                {
+                    g.FillPath(vbg, vp);
+                    g.DrawPath(vrim, vp);
+                }
+                Skin.DrawText(g, ver, vf, new Rectangle(vx, vy, vw, vh), Theme.TextMuted,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
             }
             return bmp;
         }
 
         private void BuildTitleBar()
         {
-            _subtitleLabel.Text = "Хроно-мод Hearthstone";
-            _subtitleLabel.Font = new Font("Segoe UI", 8f);
-            _subtitleLabel.ForeColor = Color.FromArgb(214, 190, 150);
-            _subtitleLabel.BackColor = Color.Transparent;
-            _subtitleLabel.UseMnemonic = false;
-            _subtitleLabel.AutoEllipsis = true;
-            _subtitleLabel.Location = new Point(70, 35);
-            _subtitleLabel.Size = new Size(200, 16);
-            _subtitleLabel.MouseDown += DragWindow;
-            Controls.Add(_subtitleLabel);
-
-            // Page title is shown as the window caption (taskbar / Alt+Tab) and as nav tooltips.
+            _subtitleLabel.Visible = false;
             _pageTitleLabel.Visible = false;
 
-            int right = ClientSize.Width - FrameW - 6;
+            int right = ClientSize.Width - 14;
 
-            _closeButton.Style = ButtonStyle.IconCompact;
+            _closeButton.Style = ButtonStyle.WindowChrome;
             _closeButton.IconKind = IconKind.Close;
-            _closeButton.Size = new Size(34, 34);
-            _closeButton.Location = new Point(right - 34, 10);
+            _closeButton.Size = new Size(30, 30);
+            _closeButton.Location = new Point(right - 30, 10);
             _closeButton.TabStop = false;
             _closeButton.Click += delegate { Close(); };
             Controls.Add(_closeButton);
 
-            _minimizeButton.Style = ButtonStyle.IconCompact;
+            _minimizeButton.Style = ButtonStyle.WindowChrome;
             _minimizeButton.IconKind = IconKind.Minimize;
-            _minimizeButton.Size = new Size(34, 34);
-            _minimizeButton.Location = new Point(right - 34 - 6 - 34, 10);
+            _minimizeButton.Size = new Size(30, 30);
+            _minimizeButton.Location = new Point(_closeButton.Left - 4 - 30, 10);
             _minimizeButton.TabStop = false;
             _minimizeButton.Click += delegate { WindowState = FormWindowState.Minimized; };
             Controls.Add(_minimizeButton);
 
             _headerReconnectButton.Text = "Реконнект";
-            _headerReconnectButton.IconKind = IconKind.Reconnect;
-            _headerReconnectButton.Style = ButtonStyle.PrimaryBlue;
-            _headerReconnectButton.Font = new Font("Segoe UI Semibold", 9.25f);
-            _headerReconnectButton.Size = new Size(128, 30);
-            _headerReconnectButton.Location = new Point(_minimizeButton.Left - 12 - 128, 12);
+            _headerReconnectButton.IconKind = IconKind.None;
+            _headerReconnectButton.Style = ButtonStyle.Secondary;
+            _headerReconnectButton.Font = new Font("Segoe UI Semibold", 8.75f);
+            _headerReconnectButton.Size = new Size(104, 28);
+            _headerReconnectButton.Location = new Point(_minimizeButton.Left - 14 - 104, 11);
             _headerReconnectButton.Click += delegate { DoLauncherReconnect(); };
             Controls.Add(_headerReconnectButton);
 
-            _headerSpeedBadge.Text = "x3";
-            _headerSpeedBadge.ShowDot = false;
-            _headerSpeedBadge.Look = PillLook.GoldPlate;
-            _headerSpeedBadge.FillColor = Theme.GoldBg;
-            _headerSpeedBadge.BorderColor = Theme.GoldBorder;
-            _headerSpeedBadge.ForeColor = Theme.GoldBright;
-            _headerSpeedBadge.Font = new Font("Segoe UI Semibold", 10f);
-            _headerSpeedBadge.Size = new Size(64, 30);
-            _headerSpeedBadge.Location = new Point(_headerReconnectButton.Left - 8 - 64, 12);
+            _headerSpeedBadge.Text = "AUTO";
+            _headerSpeedBadge.ShowDot = true;
+            _headerSpeedBadge.DotColor = Theme.Green;
+            _headerSpeedBadge.Look = PillLook.TealPlate;
+            _headerSpeedBadge.FillColor = Color.FromArgb(20, 48, 46);
+            _headerSpeedBadge.BorderColor = Color.FromArgb(92, 48, 196, 158);
+            _headerSpeedBadge.ForeColor = Color.FromArgb(224, 245, 238);
+            _headerSpeedBadge.Font = new Font("Segoe UI Semibold", 8.5f);
+            _headerSpeedBadge.Size = new Size(78, 28);
+            _headerSpeedBadge.Location = new Point(_headerReconnectButton.Left - 10 - 78, 11);
             _headerSpeedBadge.Cursor = Cursors.Hand;
             _headerSpeedBadge.Click += delegate { ToggleSpeedFromLauncher(); };
             Controls.Add(_headerSpeedBadge);
@@ -595,9 +560,9 @@ namespace SpeedModLauncher
                 nav.Style = i == 0 ? ButtonStyle.NavActive : ButtonStyle.NavItem;
                 nav.NavIconFile = navIcons[i];
                 nav.NavIconIndex = i;
-                nav.Font = new Font("Segoe UI Semibold", 10.75f);
-                nav.Size = new Size(SideW - 14, 48);
-                nav.Location = new Point(7, 14 + i * 56);
+                nav.Font = new Font("Segoe UI Semibold", 9.5f);
+                nav.Size = new Size(SideW - 24, 42);
+                nav.Location = new Point(12, 18 + i * 48);
                 nav.Click += delegate { SelectPage(idx); };
                 _sidebarPanel.Controls.Add(nav);
                 _navButtons[i] = nav;
@@ -608,32 +573,35 @@ namespace SpeedModLauncher
 
             _appUpdateButton.Text = "Update";
             _appUpdateButton.Style = ButtonStyle.GoldAccent;
-            _appUpdateButton.Font = new Font("Segoe UI Semibold", 9.5f);
-            _appUpdateButton.Size = new Size(fw, 32);
-            _appUpdateButton.Location = new Point(12, sh - 132);
+            _appUpdateButton.Font = new Font("Segoe UI Semibold", 8.5f);
+            _appUpdateButton.Size = new Size(fw, 28);
+            _appUpdateButton.Location = new Point(12, sh - 106);
             _appUpdateButton.Visible = false;
             _appUpdateButton.Click += delegate { DoSelfUpdateFromGitHub(); };
             _sidebarPanel.Controls.Add(_appUpdateButton);
 
-            _gameRunningPill.Size = new Size(fw, 30);
-            _gameRunningPill.Location = new Point(12, sh - 92);
+            _gameRunningPill.Look = PillLook.PlainStatus;
+            _gameRunningPill.Font = new Font("Segoe UI", 8.25f);
+            _gameRunningPill.ForeColor = Theme.TextMuted;
+            _gameRunningPill.DotColor = Theme.TextDim;
+            _gameRunningPill.Size = new Size(fw, 20);
+            _gameRunningPill.Location = new Point(12, sh - 68);
             _gameRunningPill.Text = "Игра не запущена";
             _sidebarPanel.Controls.Add(_gameRunningPill);
 
             _langButton.Text = FormatLanguageButtonText();
             _langButton.Style = ButtonStyle.Subtle;
-            _langButton.Font = new Font("Segoe UI Semibold", 9.5f);
-            _langButton.Size = new Size(fw - 34 - 8, 32);
-            _langButton.Location = new Point(12, sh - 51);
+            _langButton.Font = new Font("Segoe UI Semibold", 8.5f);
+            _langButton.Size = new Size(fw - 28 - 8, 28);
+            _langButton.Location = new Point(12, sh - 40);
             _langButton.Click += delegate { CycleLanguage(); };
             _sidebarPanel.Controls.Add(_langButton);
 
-            // Refresh is a round gem (glyph + tooltip), like the concept's footer gems.
             _refreshButton.Text = "Обновить";
             _refreshButton.IconKind = IconKind.Refresh;
             _refreshButton.Style = ButtonStyle.IconCompact;
-            _refreshButton.Size = new Size(34, 34);
-            _refreshButton.Location = new Point(12 + fw - 34, sh - 52);
+            _refreshButton.Size = new Size(28, 28);
+            _refreshButton.Location = new Point(12 + fw - 28, sh - 40);
             _refreshButton.Click += delegate { RefreshAllWithCasc(); };
             _sidebarPanel.Controls.Add(_refreshButton);
         }
@@ -666,104 +634,99 @@ namespace SpeedModLauncher
 
         private void BuildOverviewPage(Panel page)
         {
-            int margin = 12;
+            int margin = 20;
             int cardW = page.Width - margin * 2;
 
+            page.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen vp = new Pen(Color.FromArgb(20, 255, 255, 255), 1f))
+                {
+                    e.Graphics.DrawLine(vp, 504, 498, 504, 528);
+                }
+            };
+
             // Card 1: Game folder & status
-            _statusCard.Location = new Point(margin, 4);
-            _statusCard.Size = new Size(cardW, 172);
+            _statusCard.Location = new Point(margin, 16);
+            _statusCard.Size = new Size(cardW, 164);
             page.Controls.Add(_statusCard);
 
-            int folderW = 104;
-            int browseW = 112;
-            int browseX = cardW - 16 - folderW - 8 - browseW;
-            _gamePathHost.Location = new Point(16, 40);
-            _gamePathHost.Size = new Size(browseX - 8 - 16, 30);
+            int folderW = 92;
+            int browseW = 96;
+            int browseX = cardW - 18 - folderW - 8 - browseW;
+            _gamePathHost.Location = new Point(18, 40);
+            _gamePathHost.Size = new Size(browseX - 8 - 18, 32);
             _gamePathHost.InnerBox.ReadOnly = true;
             _gamePathHost.InnerBox.TabStop = false;
-            _gamePathHost.InnerBox.Font = new Font("Segoe UI", 9.5f);
+            _gamePathHost.InnerBox.Font = new Font("Segoe UI", 9.25f);
             _statusCard.Controls.Add(_gamePathHost);
 
             _browseButton.Style = ButtonStyle.Secondary;
-            _browseButton.Font = new Font("Segoe UI Semibold", 9.5f);
-            _browseButton.Size = new Size(browseW, 30);
+            _browseButton.Font = new Font("Segoe UI Semibold", 9f);
+            _browseButton.Size = new Size(browseW, 32);
             _browseButton.Location = new Point(browseX, 40);
             _browseButton.Click += delegate { BrowseGame(); };
             _statusCard.Controls.Add(_browseButton);
 
             _openFolderButton.IconKind = IconKind.Folder;
             _openFolderButton.Style = ButtonStyle.Subtle;
-            _openFolderButton.Font = new Font("Segoe UI Semibold", 9.5f);
-            _openFolderButton.Size = new Size(folderW, 30);
-            _openFolderButton.Location = new Point(cardW - 16 - folderW, 40);
+            _openFolderButton.Font = new Font("Segoe UI Semibold", 9f);
+            _openFolderButton.Size = new Size(folderW, 32);
+            _openFolderButton.Location = new Point(cardW - 18 - folderW, 40);
             _openFolderButton.Click += delegate { OpenManagedFolder(); };
             _statusCard.Controls.Add(_openFolderButton);
 
-            _statusDot.Location = new Point(17, 82);
-            _statusDot.Size = new Size(18, 18);
+            _statusDot.Location = new Point(19, 87);
+            _statusDot.Size = new Size(12, 12);
             _statusDot.BackColor = Color.Transparent;
             _statusDot.Paint += delegate(object s, PaintEventArgs e)
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (SolidBrush glow = new SolidBrush(Color.FromArgb(80, _statusDotColor)))
+                using (SolidBrush b = new SolidBrush(_statusDotColor))
                 {
-                    g.FillEllipse(glow, 0, 0, 17, 17);
-                }
-                using (GraphicsPath p = new GraphicsPath())
-                {
-                    RectangleF r = new RectangleF(3f, 3f, 11f, 11f);
-                    p.AddEllipse(r);
-                    using (PathGradientBrush pb = new PathGradientBrush(p))
-                    {
-                        pb.CenterColor = Theme.Shade(_statusDotColor, 0.6f);
-                        pb.SurroundColors = new Color[] { Theme.Shade(_statusDotColor, -0.15f) };
-                        pb.CenterPoint = new PointF(7.5f, 7f);
-                        g.FillPath(pb, p);
-                    }
-                    using (Pen rim = new Pen(Color.FromArgb(220, 214, 168, 92), 1f))
-                    {
-                        g.DrawPath(rim, p);
-                    }
+                    g.FillEllipse(b, 1f, 1f, 9.5f, 9.5f);
                 }
             };
             _statusCard.Controls.Add(_statusDot);
 
-            _statusTitle.Location = new Point(40, 79);
+            _statusTitle.Location = new Point(37, 82);
             _statusTitle.AutoSize = true;
             _statusTitle.UseMnemonic = false;
-            _statusTitle.Font = new Font("Segoe UI Semibold", 10.5f);
+            _statusTitle.Font = new Font("Segoe UI Semibold", 10.25f);
             _statusTitle.BackColor = Color.Transparent;
             _statusTitle.ForeColor = Theme.TextPrimary;
             _statusCard.Controls.Add(_statusTitle);
 
-            StyleLabel(_statusDetail, _statusCard, 40, 101, cardW - 56, 18, 8.75f, Theme.TextMuted);
-            StyleLabel(_cascOverviewLabel, _statusCard, 18, 123, cardW - 36, 18, 8.5f, Theme.TextMuted);
-            StyleLabel(_bgOverviewLabel, _statusCard, 18, 143, cardW - 36, 18, 8.5f, Theme.TextMuted);
+            StyleLabel(_statusDetail, _statusCard, 37, 104, cardW - 55, 18, 8.5f, Theme.TextMuted);
+            StyleLabel(_cascOverviewLabel, _statusCard, 18, 125, cardW - 36, 16, 8.25f, Theme.TextMuted);
+            StyleLabel(_bgOverviewLabel, _statusCard, 18, 142, cardW - 36, 16, 8.25f, Theme.TextMuted);
 
-            // Card 2: Speed control + quick preset chips + smart phase auto-speed
+            // Card 2: Speed control + quick preset pills + smart phase auto-speed
             _speedCard.GoldHeaderAccent = true;
-            _speedCard.Location = new Point(margin, 184);
-            _speedCard.Size = new Size(cardW, 238);
-            _speedCard.DividerY = 135;
+            _speedCard.Location = new Point(margin, 194);
+            _speedCard.Size = new Size(cardW, 274);
+            _speedCard.DividerY = 136;
+            _speedCard.VerticalHairlines = new int[] { 156, 318, 474 };
+            _speedCard.VerticalHairlineTop = 188;
+            _speedCard.VerticalHairlineBottom = 212;
             page.Controls.Add(_speedCard);
 
-            int medD = 88;
-            int medX = cardW - 14 - medD;
-            int plusX = medX - 12 - 34;
+            int readoutW = 76;
+            int readoutX = cardW - 18 - readoutW;
+            int plusX = readoutX - 12 - 32;
 
             _minusButton.IconKind = IconKind.Minus;
             _minusButton.Style = ButtonStyle.IconCompact;
-            _minusButton.Location = new Point(16, 46);
-            _minusButton.Size = new Size(34, 34);
+            _minusButton.Location = new Point(18, 46);
+            _minusButton.Size = new Size(32, 32);
             _minusButton.Click += delegate { AdjustSpeedBy(-(float)_stepStepper.Value); };
             _speedCard.Controls.Add(_minusButton);
 
             _speedSlider.MinValue = 1f;
             _speedSlider.MaxValue = 10f;
             _speedSlider.StepSize = 0.25f;
-            _speedSlider.Location = new Point(56, 45);
-            _speedSlider.Size = new Size(plusX - 6 - 56, 36);
+            _speedSlider.Location = new Point(58, 46);
+            _speedSlider.Size = new Size(plusX - 8 - 58, 32);
             _speedSlider.ValueChanged += delegate { SliderChanged(); };
             _speedSlider.DragCompleted += delegate { ApplyQuickControlChange(); };
             _speedCard.Controls.Add(_speedSlider);
@@ -771,7 +734,7 @@ namespace SpeedModLauncher
             _plusButton.IconKind = IconKind.Plus;
             _plusButton.Style = ButtonStyle.IconCompact;
             _plusButton.Location = new Point(plusX, 46);
-            _plusButton.Size = new Size(34, 34);
+            _plusButton.Size = new Size(32, 32);
             _plusButton.Click += delegate { AdjustSpeedBy((float)_stepStepper.Value); };
             _speedCard.Controls.Add(_plusButton);
 
@@ -779,28 +742,31 @@ namespace SpeedModLauncher
             _speedReadout.ShowDot = false;
             _speedReadout.Look = PillLook.Medallion;
             _speedReadout.FillColor = Theme.InputBg;
-            _speedReadout.BorderColor = Theme.GoldBorder;
-            _speedReadout.Font = new Font("Segoe UI Semibold", 11.5f);
-            _speedReadout.ForeColor = Theme.GoldBright;
+            _speedReadout.BorderColor = Theme.CardBorderSolid;
+            _speedReadout.Font = new Font("Segoe UI Semibold", 11.25f);
+            _speedReadout.ForeColor = Theme.TextPrimary;
             _speedReadout.Cursor = Cursors.Hand;
-            _speedReadout.Location = new Point(medX, 34);
-            _speedReadout.Size = new Size(medD, medD);
+            _speedReadout.Location = new Point(readoutX, 45);
+            _speedReadout.Size = new Size(readoutW, 34);
             _speedReadout.Click += delegate { ToggleSpeedFromLauncher(); };
             _speedCard.Controls.Add(_speedReadout);
 
-            StyleLabel(_presetLabel, _speedCard, 16, 97, 78, 20, 9f, Theme.TextMuted);
-            _presetLabel.AutoEllipsis = false;
+            _presetLabel.Visible = false;
+            _reconnectButton.Visible = false;
 
             string[] pLabels = new string[] { "x1", "x2", "x3", "x5", "MAX" };
+            int pW = 66;
+            int pGap = 10;
+            int pStart = (cardW - (5 * pW + 4 * pGap)) / 2;
             for (int i = 0; i < 5; i++)
             {
                 int idx = i;
                 RoundButton pb = new RoundButton();
                 pb.Text = pLabels[i];
                 pb.Style = ButtonStyle.Subtle;
-                pb.Font = new Font("Segoe UI Semibold", 11f);
-                pb.Size = new Size(64, 32);
-                pb.Location = new Point(96 + i * 72, 91);
+                pb.Font = new Font("Segoe UI Semibold", 9.5f);
+                pb.Size = new Size(pW, 30);
+                pb.Location = new Point(pStart + i * (pW + pGap), 92);
                 pb.Click += delegate
                 {
                     float target = PresetValues[idx] < 0f ? (float)_maxStepper.Value : Math.Min((float)_maxStepper.Value, PresetValues[idx]);
@@ -810,16 +776,8 @@ namespace SpeedModLauncher
                 _presetButtons[i] = pb;
             }
 
-            _reconnectButton.IconKind = IconKind.Reconnect;
-            _reconnectButton.Style = ButtonStyle.PrimaryBlue;
-            _reconnectButton.Font = new Font("Segoe UI Semibold", 9.25f);
-            _reconnectButton.Location = new Point(96 + 5 * 72 + 4, 91);
-            _reconnectButton.Size = new Size(medX - 8 - (96 + 5 * 72 + 4), 32);
-            _reconnectButton.Click += delegate { DoLauncherReconnect(); };
-            _speedCard.Controls.Add(_reconnectButton);
-
-            _autoSpeedToggle.Location = new Point(16, 146);
-            _autoSpeedToggle.Size = new Size(258, 24);
+            _autoSpeedToggle.Location = new Point(18, 148);
+            _autoSpeedToggle.Size = new Size(300, 24);
             _autoSpeedToggle.CheckedChanged += delegate
             {
                 UpdateAutoSpeedControlsState();
@@ -827,42 +785,45 @@ namespace SpeedModLauncher
             };
             _speedCard.Controls.Add(_autoSpeedToggle);
 
-            StyleLabel(_autoPhaseHint, _speedCard, 280, 149, cardW - 296, 18, 8.25f, Theme.TextMuted);
+            StyleLabel(_autoPhaseHint, _speedCard, 324, 151, cardW - 342, 18, 8.25f, Theme.TextDim);
+            _autoPhaseHint.TextAlign = ContentAlignment.MiddleRight;
 
-            AddAutoSpeedControl(_autoMenuLabel, _autoMenuStepper, 16, 46, 64, 78, 178, 1m, 10m, 0.5m, 1);
-            AddAutoSpeedControl(_autoShopLabel, _autoShopStepper, 152, 58, 212, 78, 178, 1m, 10m, 0.5m, 1);
-            AddAutoSpeedControl(_autoCombatLabel, _autoCombatStepper, 302, 54, 358, 78, 178, 1m, 10m, 0.5m, 1);
-            AddAutoSpeedControl(_autoRampLabel, _autoRampStepper, 450, 118, 570, 86, 178, 0m, 60m, 5m, 0);
+            AddAutoSpeedControl(_autoMenuLabel, _autoMenuStepper, 18, 42, 62, 82, 186, 1m, 10m, 0.5m, 1);
+            AddAutoSpeedControl(_autoShopLabel, _autoShopStepper, 168, 54, 224, 82, 186, 1m, 10m, 0.5m, 1);
+            AddAutoSpeedControl(_autoCombatLabel, _autoCombatStepper, 330, 48, 380, 82, 186, 1m, 10m, 0.5m, 1);
+            AddAutoSpeedControl(_autoRampLabel, _autoRampStepper, 486, 68, 556, 88, 186, 0m, 60m, 5m, 0);
 
-            StyleLabel(_quickSpeedHint, _speedCard, 16, 210, cardW - 32, 20, 8.5f, Theme.TextMuted);
+            StyleLabel(_quickSpeedHint, _speedCard, 18, 232, cardW - 36, 18, 8.25f, Theme.TextDim);
 
-            // Primary actions row: hero PLAY + mod actions
-            int actY = 430;
+            _overviewProgress.Location = new Point(margin, 476);
+            _overviewProgress.Size = new Size(cardW, 4);
+            page.Controls.Add(_overviewProgress);
+
+            // Bottom Action Row: luminous teal Play pill + Update Mod + Restore + Close after launch
+            int actY = 492;
             _launchButton.Style = ButtonStyle.Play;
-            _launchButton.Location = new Point(margin - 4, actY);
-            _launchButton.Size = new Size(254, 110);
+            _launchButton.Location = new Point(margin, actY);
+            _launchButton.Size = new Size(156, 42);
             _launchButton.Click += delegate { DoLaunch(); };
             page.Controls.Add(_launchButton);
 
-            int sideX = margin + 262;
-            int sideW = page.Width - margin - sideX;
-            int btnW = (sideW - 12) / 2;
-            _installButton.Style = ButtonStyle.PrimaryBlue;
-            _installButton.Font = new Font("Segoe UI Semibold", 11.5f);
-            _installButton.Location = new Point(sideX, actY + 14);
-            _installButton.Size = new Size(btnW, 42);
+            _installButton.Style = ButtonStyle.Secondary;
+            _installButton.Font = new Font("Segoe UI Semibold", 9.5f);
+            _installButton.Location = new Point(margin + 168, actY);
+            _installButton.Size = new Size(146, 42);
             _installButton.Click += delegate { DoInstall(); };
             page.Controls.Add(_installButton);
 
             _restoreButton.Style = ButtonStyle.Danger;
-            _restoreButton.Font = new Font("Segoe UI Semibold", 11.5f);
-            _restoreButton.Location = new Point(sideX + btnW + 12, actY + 14);
-            _restoreButton.Size = new Size(sideW - btnW - 12, 42);
+            _restoreButton.Font = new Font("Segoe UI Semibold", 9.5f);
+            _restoreButton.Location = new Point(margin + 326, actY);
+            _restoreButton.Size = new Size(146, 42);
             _restoreButton.Click += delegate { DoRestore(); };
             page.Controls.Add(_restoreButton);
 
-            _closeOnLaunchToggle.Size = new Size(sideW, 24);
-            _closeOnLaunchToggle.Location = new Point(sideX + 2, actY + 70);
+            _closeOnLaunchToggle.Size = new Size(198, 24);
+            _closeOnLaunchToggle.Font = new Font("Segoe UI", 8.75f);
+            _closeOnLaunchToggle.Location = new Point(518, actY + 9);
             bool closePref = !string.Equals(InstallerCore.LoadLauncherPref("CloseOnLaunch", "true"), "false", StringComparison.OrdinalIgnoreCase);
             _closeOnLaunchToggle.SetCheckedSilent(closePref);
             _closeOnLaunchToggle.CheckedChanged += delegate
@@ -870,10 +831,6 @@ namespace SpeedModLauncher
                 InstallerCore.SaveLauncherPref("CloseOnLaunch", _closeOnLaunchToggle.Checked ? "true" : "false");
             };
             page.Controls.Add(_closeOnLaunchToggle);
-
-            _overviewProgress.Location = new Point(sideX, actY + 104);
-            _overviewProgress.Size = new Size(sideW, 6);
-            page.Controls.Add(_overviewProgress);
         }
 
         private void AddAutoSpeedControl(Label lbl, DarkStepper st, int lx, int lw, int sx, int sw, int y, decimal min, decimal max, decimal inc, int dec)
@@ -893,7 +850,7 @@ namespace SpeedModLauncher
         private void UpdateAutoSpeedControlsState()
         {
             bool on = _autoSpeedToggle.Checked;
-            _autoPhaseHint.ForeColor = on ? Theme.TealHover : Theme.TextMuted;
+            _autoPhaseHint.ForeColor = on ? Theme.TextMuted : Theme.TextDim;
             Color lblColor = on ? Theme.TextPrimary : Theme.TextMuted;
             _autoMenuLabel.ForeColor = lblColor;
             _autoShopLabel.ForeColor = lblColor;
@@ -904,18 +861,18 @@ namespace SpeedModLauncher
 
         private void BuildOverlayKeysPage(Panel page)
         {
-            int margin = 12;
+            int margin = 20;
             int cardW = page.Width - margin * 2;
 
             // Card 1: Overlay toggles, scale, opacity, steppers, tray & reset pos
             _overlayCard.GoldHeaderAccent = true;
-            _overlayCard.Location = new Point(margin, 4);
-            _overlayCard.Size = new Size(cardW, 264);
-            _overlayCard.DividerY = 144;
+            _overlayCard.Location = new Point(margin, 16);
+            _overlayCard.Size = new Size(cardW, 270);
+            _overlayCard.DividerY = 148;
             page.Controls.Add(_overlayCard);
 
             int col1X = 18;
-            int col2X = 346;
+            int col2X = 356;
             int colW = 320;
 
             DarkToggle[] grid = new DarkToggle[]
@@ -926,20 +883,20 @@ namespace SpeedModLauncher
             };
             for (int i = 0; i < grid.Length; i++)
             {
-                grid[i].Location = new Point(i % 2 == 0 ? col1X : col2X, 44 + (i / 2) * 32);
+                grid[i].Location = new Point(i % 2 == 0 ? col1X : col2X, 42 + (i / 2) * 34);
                 grid[i].Size = new Size(colW, 24);
                 grid[i].CheckedChanged += delegate { ApplyQuickControlChange(); };
                 _overlayCard.Controls.Add(grid[i]);
             }
 
             // Row 4: Overlay Scale & Opacity sliders
-            StyleLabel(_scaleLabel, _overlayCard, 18, 164, 118, 20, 9f, Theme.TextMuted);
+            StyleLabel(_scaleLabel, _overlayCard, 18, 168, 114, 20, 8.75f, Theme.TextMuted);
 
             _scaleSlider.MinValue = 0.75f;
             _scaleSlider.MaxValue = 1.40f;
             _scaleSlider.StepSize = 0.05f;
-            _scaleSlider.Location = new Point(136, 157);
-            _scaleSlider.Size = new Size(144, 32);
+            _scaleSlider.Location = new Point(134, 162);
+            _scaleSlider.Size = new Size(150, 30);
             _scaleSlider.ValueChanged += delegate
             {
                 _scaleValueLabel.Text = Math.Round(_scaleSlider.Value * 100f).ToString("0", CultureInfo.InvariantCulture) + "%";
@@ -948,17 +905,17 @@ namespace SpeedModLauncher
             _scaleSlider.DragCompleted += delegate { ApplyQuickControlChange(); };
             _overlayCard.Controls.Add(_scaleSlider);
 
-            StyleLabel(_scaleValueLabel, _overlayCard, 282, 164, 50, 20, 9f, Theme.GoldBright);
-            _scaleValueLabel.Font = new Font("Segoe UI Semibold", 9f);
+            StyleLabel(_scaleValueLabel, _overlayCard, 288, 168, 48, 20, 8.75f, Theme.GoldBright);
+            _scaleValueLabel.Font = new Font("Segoe UI Semibold", 8.75f);
             _scaleValueLabel.Text = "100%";
 
-            StyleLabel(_opacityLabel, _overlayCard, 346, 164, 112, 20, 9f, Theme.TextMuted);
+            StyleLabel(_opacityLabel, _overlayCard, 356, 168, 104, 20, 8.75f, Theme.TextMuted);
 
             _opacitySlider.MinValue = 0.35f;
             _opacitySlider.MaxValue = 1.00f;
             _opacitySlider.StepSize = 0.05f;
-            _opacitySlider.Location = new Point(458, 157);
-            _opacitySlider.Size = new Size(146, 32);
+            _opacitySlider.Location = new Point(462, 162);
+            _opacitySlider.Size = new Size(152, 30);
             _opacitySlider.ValueChanged += delegate
             {
                 _opacityValueLabel.Text = Math.Round(_opacitySlider.Value * 100f).ToString("0", CultureInfo.InvariantCulture) + "%";
@@ -967,31 +924,31 @@ namespace SpeedModLauncher
             _opacitySlider.DragCompleted += delegate { ApplyQuickControlChange(); };
             _overlayCard.Controls.Add(_opacitySlider);
 
-            StyleLabel(_opacityValueLabel, _overlayCard, 606, 164, 50, 20, 9f, Theme.GoldBright);
-            _opacityValueLabel.Font = new Font("Segoe UI Semibold", 9f);
+            StyleLabel(_opacityValueLabel, _overlayCard, 618, 168, 48, 20, 8.75f, Theme.GoldBright);
+            _opacityValueLabel.Font = new Font("Segoe UI Semibold", 8.75f);
             _opacityValueLabel.Text = "95%";
 
             // Row 5: Steppers, Reset Pos, Minimize to Tray
-            int r5 = 212;
-            StyleLabel(_stepLabel, _overlayCard, 18, r5 + 6, 44, 18, 9f, Theme.TextMuted);
+            int r5 = 216;
+            StyleLabel(_stepLabel, _overlayCard, 18, r5 + 6, 44, 18, 8.75f, Theme.TextMuted);
 
             _stepStepper.MinValue = 0.25m;
             _stepStepper.MaxValue = 2.0m;
             _stepStepper.Increment = 0.25m;
             _stepStepper.DecimalPlaces = 2;
-            _stepStepper.Location = new Point(62, r5);
-            _stepStepper.Size = new Size(88, 28);
+            _stepStepper.Location = new Point(64, r5);
+            _stepStepper.Size = new Size(86, 28);
             _stepStepper.ValueChanged += delegate { MarkDirty(); };
             _overlayCard.Controls.Add(_stepStepper);
 
-            StyleLabel(_maxLabel, _overlayCard, 158, r5 + 6, 70, 18, 9f, Theme.TextMuted);
+            StyleLabel(_maxLabel, _overlayCard, 162, r5 + 6, 68, 18, 8.75f, Theme.TextMuted);
 
             _maxStepper.MinValue = 2m;
             _maxStepper.MaxValue = 10m;
             _maxStepper.Increment = 1m;
             _maxStepper.DecimalPlaces = 0;
-            _maxStepper.Location = new Point(228, r5);
-            _maxStepper.Size = new Size(84, 28);
+            _maxStepper.Location = new Point(232, r5);
+            _maxStepper.Size = new Size(82, 28);
             _maxStepper.ValueChanged += delegate
             {
                 _speedSlider.MaxValue = (float)_maxStepper.Value;
@@ -1013,14 +970,14 @@ namespace SpeedModLauncher
             _overlayCard.Controls.Add(_maxStepper);
 
             _resetOverlayPosButton.Style = ButtonStyle.Subtle;
-            _resetOverlayPosButton.Font = new Font("Segoe UI Semibold", 9.25f);
+            _resetOverlayPosButton.Font = new Font("Segoe UI Semibold", 8.75f);
             _resetOverlayPosButton.Size = new Size(152, 30);
-            _resetOverlayPosButton.Location = new Point(324, r5 - 1);
+            _resetOverlayPosButton.Location = new Point(328, r5 - 1);
             _resetOverlayPosButton.Click += delegate { DoResetOverlayPositions(); };
             _overlayCard.Controls.Add(_resetOverlayPosButton);
 
-            _minimizeToTrayToggle.Size = new Size(cardW - 12 - 488, 24);
-            _minimizeToTrayToggle.Location = new Point(488, r5 + 2);
+            _minimizeToTrayToggle.Size = new Size(cardW - 14 - 494, 24);
+            _minimizeToTrayToggle.Location = new Point(494, r5 + 2);
             bool trayPref = string.Equals(InstallerCore.LoadLauncherPref("MinimizeToTray", "false"), "true", StringComparison.OrdinalIgnoreCase);
             _minimizeToTrayToggle.SetCheckedSilent(trayPref);
             _minimizeToTrayToggle.CheckedChanged += delegate
@@ -1031,34 +988,34 @@ namespace SpeedModLauncher
             _overlayCard.Controls.Add(_minimizeToTrayToggle);
 
             // Card 2: Hotkeys (2 rows x 3 cols)
-            _hotkeysCard.Location = new Point(margin, 278);
-            _hotkeysCard.Size = new Size(cardW, 188);
+            _hotkeysCard.Location = new Point(margin, 300);
+            _hotkeysCard.Size = new Size(cardW, 184);
             page.Controls.Add(_hotkeysCard);
 
-            int keyW = 206;
+            int keyW = 208;
             int keyGap = (cardW - 36 - keyW * 3) / 2;
-            AddKeyColumn(_hotkeysCard, 0, _keyDown, 18, 44, keyW);
-            AddKeyColumn(_hotkeysCard, 1, _keyUp, 18 + keyW + keyGap, 44, keyW);
-            AddKeyColumn(_hotkeysCard, 2, _keyReset, 18 + (keyW + keyGap) * 2, 44, keyW);
-            AddKeyColumn(_hotkeysCard, 3, _keyMax, 18, 112, keyW);
-            AddKeyColumn(_hotkeysCard, 4, _keyReconnect, 18 + keyW + keyGap, 112, keyW);
-            AddKeyColumn(_hotkeysCard, 5, _keyBgPanel, 18 + (keyW + keyGap) * 2, 112, keyW);
+            AddKeyColumn(_hotkeysCard, 0, _keyDown, 18, 42, keyW);
+            AddKeyColumn(_hotkeysCard, 1, _keyUp, 18 + keyW + keyGap, 42, keyW);
+            AddKeyColumn(_hotkeysCard, 2, _keyReset, 18 + (keyW + keyGap) * 2, 42, keyW);
+            AddKeyColumn(_hotkeysCard, 3, _keyMax, 18, 108, keyW);
+            AddKeyColumn(_hotkeysCard, 4, _keyReconnect, 18 + keyW + keyGap, 108, keyW);
+            AddKeyColumn(_hotkeysCard, 5, _keyBgPanel, 18 + (keyW + keyGap) * 2, 108, keyW);
 
             // Footer: Hint + Defaults + Save
-            int saveW = 190;
-            int defW = 150;
-            StyleLabel(_settingsHint, page, margin + 4, 478, cardW - saveW - defW - 28, 36, 8.75f, Theme.TextMuted);
+            int saveW = 182;
+            int defW = 146;
+            StyleLabel(_settingsHint, page, margin + 2, 502, cardW - saveW - defW - 24, 34, 8.5f, Theme.TextMuted);
 
             _defaultsButton.Style = ButtonStyle.Subtle;
-            _defaultsButton.Font = new Font("Segoe UI Semibold", 10f);
-            _defaultsButton.Location = new Point(page.Width - margin - saveW - 10 - defW, 478);
+            _defaultsButton.Font = new Font("Segoe UI Semibold", 9.25f);
+            _defaultsButton.Location = new Point(page.Width - margin - saveW - 10 - defW, 498);
             _defaultsButton.Size = new Size(defW, 36);
             _defaultsButton.Click += delegate { ResetToDefaults(); };
             page.Controls.Add(_defaultsButton);
 
             _saveSettingsButton.Style = ButtonStyle.Secondary;
-            _saveSettingsButton.Font = new Font("Segoe UI Semibold", 10f);
-            _saveSettingsButton.Location = new Point(page.Width - margin - saveW, 478);
+            _saveSettingsButton.Font = new Font("Segoe UI Semibold", 9.25f);
+            _saveSettingsButton.Location = new Point(page.Width - margin - saveW, 498);
             _saveSettingsButton.Size = new Size(saveW, 36);
             _saveSettingsButton.Click += delegate { SaveSettings(false); };
             page.Controls.Add(_saveSettingsButton);
@@ -1066,47 +1023,47 @@ namespace SpeedModLauncher
 
         private void BuildBgReferencePage(Panel page)
         {
-            int margin = 12;
+            int margin = 20;
             int cardW = page.Width - margin * 2;
 
-            _bgTopCard.Location = new Point(margin, 4);
-            _bgTopCard.Size = new Size(cardW, 92);
+            _bgTopCard.Location = new Point(margin, 16);
+            _bgTopCard.Size = new Size(cardW, 88);
             page.Controls.Add(_bgTopCard);
 
-            int btnW = 146;
-            int updW = 178;
-            StyleLabel(_bgSummaryLabel, _bgTopCard, 18, 37, cardW - 16 - updW - 8 - btnW - 26, 36, 8.75f, Theme.TextMuted);
+            int btnW = 142;
+            int updW = 156;
+            StyleLabel(_bgSummaryLabel, _bgTopCard, 18, 38, cardW - 18 - updW - 8 - btnW - 28, 34, 8.5f, Theme.TextMuted);
 
             _openBgBrowserButton.Style = ButtonStyle.Subtle;
-            _openBgBrowserButton.Font = new Font("Segoe UI Semibold", 9.25f);
+            _openBgBrowserButton.Font = new Font("Segoe UI Semibold", 8.75f);
             _openBgBrowserButton.Size = new Size(btnW, 30);
-            _openBgBrowserButton.Location = new Point(cardW - 16 - updW - 8 - btnW, 38);
+            _openBgBrowserButton.Location = new Point(cardW - 18 - updW - 8 - btnW, 40);
             _openBgBrowserButton.Click += delegate { OpenBgBrowser(); };
             _bgTopCard.Controls.Add(_openBgBrowserButton);
 
             _updateBgButton.IconKind = IconKind.Refresh;
             _updateBgButton.Style = ButtonStyle.GoldAccent;
-            _updateBgButton.Font = new Font("Segoe UI Semibold", 9.25f);
+            _updateBgButton.Font = new Font("Segoe UI Semibold", 8.75f);
             _updateBgButton.Size = new Size(updW, 30);
-            _updateBgButton.Location = new Point(cardW - 16 - updW, 38);
+            _updateBgButton.Location = new Point(cardW - 18 - updW, 40);
             _updateBgButton.Click += delegate { DoUpdateBgDatabase(false); };
             _bgTopCard.Controls.Add(_updateBgButton);
 
-            _bgProgressBar.Location = new Point(18, 75);
-            _bgProgressBar.Size = new Size(cardW - 36, 6);
+            _bgProgressBar.Location = new Point(18, 76);
+            _bgProgressBar.Size = new Size(cardW - 36, 4);
             _bgTopCard.Controls.Add(_bgProgressBar);
 
             // Category filter tabs + search
-            int tabW = 100;
+            int tabW = 96;
             int tabGap = 6;
-            int tabY = 104;
+            int tabY = 114;
             for (int i = 0; i < 5; i++)
             {
                 int idx = i;
                 RoundButton tb = new RoundButton();
-                tb.Size = new Size(tabW, 32);
+                tb.Size = new Size(tabW, 30);
                 tb.Location = new Point(margin + i * (tabW + tabGap), tabY);
-                tb.Font = new Font("Segoe UI Semibold", 9.5f);
+                tb.Font = new Font("Segoe UI Semibold", 8.75f);
                 tb.Style = (i == 0) ? ButtonStyle.PrimaryBlue : ButtonStyle.Subtle;
                 tb.Click += delegate { SelectEmbeddedBgTab(idx); };
                 page.Controls.Add(tb);
@@ -1114,22 +1071,22 @@ namespace SpeedModLauncher
             }
 
             int searchX = margin + 5 * (tabW + tabGap) + 2;
-            _bgSearchHost.Location = new Point(searchX, tabY + 1);
+            _bgSearchHost.Location = new Point(searchX, tabY);
             _bgSearchHost.Size = new Size(page.Width - margin - searchX, 30);
-            _bgSearchHost.InnerBox.Font = new Font("Segoe UI", 9.5f);
+            _bgSearchHost.InnerBox.Font = new Font("Segoe UI", 9f);
             _bgSearchHost.InnerBox.TextChanged += delegate { PopulateEmbeddedBgList(); };
             page.Controls.Add(_bgSearchHost);
 
-            int bodyTop = 146;
-            int bodyH = page.Height - bodyTop - 8;
-            int listW = 278;
+            int bodyTop = 154;
+            int bodyH = page.Height - bodyTop - 16;
+            int listW = 272;
 
             _bgListCard.Location = new Point(margin, bodyTop);
             _bgListCard.Size = new Size(listW, bodyH);
             page.Controls.Add(_bgListCard);
 
-            _bgListBox.Location = new Point(10, 40);
-            _bgListBox.Size = new Size(listW - 20, bodyH - 50);
+            _bgListBox.Location = new Point(12, 38);
+            _bgListBox.Size = new Size(listW - 24, bodyH - 50);
             _bgListBox.BorderStyle = BorderStyle.None;
             _bgListBox.DrawMode = DrawMode.OwnerDrawFixed;
             _bgListBox.ItemHeight = 26;
@@ -1142,18 +1099,18 @@ namespace SpeedModLauncher
             _bgListCard.Controls.Add(_bgListBox);
 
             _bgDetailCard.GoldHeaderAccent = true;
-            _bgDetailCard.Location = new Point(margin + listW + 10, bodyTop);
-            _bgDetailCard.Size = new Size(cardW - listW - 10, bodyH);
+            _bgDetailCard.Location = new Point(margin + listW + 12, bodyTop);
+            _bgDetailCard.Size = new Size(cardW - listW - 12, bodyH);
             page.Controls.Add(_bgDetailCard);
 
             int dw = _bgDetailCard.Width;
-            StyleLabel(_bgDetailTitle, _bgDetailCard, 18, 40, dw - 36, 26, 11.5f, Theme.GoldBright);
-            _bgDetailTitle.Font = Skin.Serif(12f);
+            StyleLabel(_bgDetailTitle, _bgDetailCard, 18, 38, dw - 36, 26, 12f, Theme.TextPrimary);
+            _bgDetailTitle.Font = Skin.BodySemibold(12f);
 
-            StyleLabel(_bgDetailSub, _bgDetailCard, 18, 68, dw - 36, 18, 8.75f, Theme.TextMuted);
+            StyleLabel(_bgDetailSub, _bgDetailCard, 18, 66, dw - 36, 18, 8.5f, Theme.TextMuted);
 
-            _bgDetailBodyHost.Location = new Point(16, 92);
-            _bgDetailBodyHost.Size = new Size(dw - 32, bodyH - 106);
+            _bgDetailBodyHost.Location = new Point(16, 90);
+            _bgDetailBodyHost.Size = new Size(dw - 32, bodyH - 104);
             _bgDetailBodyHost.InnerBox.Multiline = true;
             _bgDetailBodyHost.InnerBox.ReadOnly = true;
             _bgDetailBodyHost.InnerBox.ScrollBars = ScrollBars.Vertical;
@@ -1164,71 +1121,71 @@ namespace SpeedModLauncher
 
         private void BuildDiagnosticsPage(Panel page)
         {
-            int margin = 12;
+            int margin = 20;
             int cardW = page.Width - margin * 2;
 
-            _cascCard.Location = new Point(margin, 4);
-            _cascCard.Size = new Size(cardW, 104);
+            _cascCard.Location = new Point(margin, 16);
+            _cascCard.Size = new Size(cardW, 98);
             page.Controls.Add(_cascCard);
 
-            int recoverW = 186;
-            int checkW = 150;
-            StyleLabel(_cascSummaryLabel, _cascCard, 18, 42, cardW - 16 - recoverW - 8 - checkW - 26, 50, 8.75f, Theme.TextMuted);
+            int recoverW = 166;
+            int checkW = 144;
+            StyleLabel(_cascSummaryLabel, _cascCard, 18, 38, cardW - 18 - recoverW - 8 - checkW - 28, 48, 8.5f, Theme.TextMuted);
 
             _checkCascButton.Style = ButtonStyle.Subtle;
-            _checkCascButton.Font = new Font("Segoe UI Semibold", 9.25f);
-            _checkCascButton.Size = new Size(checkW, 32);
-            _checkCascButton.Location = new Point(cardW - 16 - recoverW - 8 - checkW, 48);
+            _checkCascButton.Font = new Font("Segoe UI Semibold", 8.75f);
+            _checkCascButton.Size = new Size(checkW, 30);
+            _checkCascButton.Location = new Point(cardW - 18 - recoverW - 8 - checkW, 44);
             _checkCascButton.Click += delegate { RunCascCheckManually(); };
             _cascCard.Controls.Add(_checkCascButton);
 
             _recoverCascButton.Style = ButtonStyle.Subtle;
-            _recoverCascButton.Font = new Font("Segoe UI Semibold", 9.25f);
-            _recoverCascButton.Size = new Size(recoverW, 32);
-            _recoverCascButton.Location = new Point(cardW - 16 - recoverW, 48);
+            _recoverCascButton.Font = new Font("Segoe UI Semibold", 8.75f);
+            _recoverCascButton.Size = new Size(recoverW, 30);
+            _recoverCascButton.Location = new Point(cardW - 18 - recoverW, 44);
             _recoverCascButton.Click += delegate { DoRecoverFromCasc(); };
             _cascCard.Controls.Add(_recoverCascButton);
 
             _logCard.TitleAlignLeft = true;
-            _logCard.Location = new Point(margin, 116);
-            _logCard.Size = new Size(cardW, page.Height - 116 - 8);
+            _logCard.Location = new Point(margin, 126);
+            _logCard.Size = new Size(cardW, page.Height - 126 - 16);
             page.Controls.Add(_logCard);
 
-            int clearW = 96;
-            int copyW = 110;
-            int gameLogW = 110;
+            int clearW = 86;
+            int copyW = 94;
+            int gameLogW = 98;
             _clearLogButton.Style = ButtonStyle.Subtle;
-            _clearLogButton.Font = new Font("Segoe UI Semibold", 9f);
-            _clearLogButton.Size = new Size(clearW, 28);
-            _clearLogButton.Location = new Point(cardW - 16 - clearW, 1);
+            _clearLogButton.Font = new Font("Segoe UI Semibold", 8.5f);
+            _clearLogButton.Size = new Size(clearW, 26);
+            _clearLogButton.Location = new Point(cardW - 18 - clearW, 9);
             _clearLogButton.Click += delegate { _logHost.InnerBox.Clear(); };
             _logCard.Controls.Add(_clearLogButton);
 
             _copyLogButton.Style = ButtonStyle.Subtle;
-            _copyLogButton.Font = new Font("Segoe UI Semibold", 9f);
-            _copyLogButton.Size = new Size(copyW, 28);
-            _copyLogButton.Location = new Point(_clearLogButton.Left - 6 - copyW, 1);
+            _copyLogButton.Font = new Font("Segoe UI Semibold", 8.5f);
+            _copyLogButton.Size = new Size(copyW, 26);
+            _copyLogButton.Location = new Point(_clearLogButton.Left - 8 - copyW, 9);
             _copyLogButton.Click += delegate { CopyLog(); };
             _logCard.Controls.Add(_copyLogButton);
 
             _playerLogButton.Style = ButtonStyle.Subtle;
-            _playerLogButton.Font = new Font("Segoe UI Semibold", 9f);
-            _playerLogButton.Size = new Size(gameLogW, 28);
-            _playerLogButton.Location = new Point(_copyLogButton.Left - 6 - gameLogW, 1);
+            _playerLogButton.Font = new Font("Segoe UI Semibold", 8.5f);
+            _playerLogButton.Size = new Size(gameLogW, 26);
+            _playerLogButton.Location = new Point(_copyLogButton.Left - 8 - gameLogW, 9);
             _playerLogButton.Click += delegate { LoadPlayerLog(); };
             _logCard.Controls.Add(_playerLogButton);
 
-            _progressBar.Location = new Point(18, 40);
-            _progressBar.Size = new Size(cardW - 36, 6);
+            _progressBar.Location = new Point(18, 42);
+            _progressBar.Size = new Size(cardW - 36, 4);
             _logCard.Controls.Add(_progressBar);
 
             _logHost.Location = new Point(16, 52);
-            _logHost.Size = new Size(cardW - 32, _logCard.Height - 66);
+            _logHost.Size = new Size(cardW - 32, _logCard.Height - 68);
             _logHost.InnerBox.Multiline = true;
             _logHost.InnerBox.ReadOnly = true;
             _logHost.InnerBox.ScrollBars = ScrollBars.Vertical;
             _logHost.InnerBox.Font = new Font("Consolas", 8.75f);
-            _logHost.InnerBox.ForeColor = Color.FromArgb(232, 220, 196);
+            _logHost.InnerBox.ForeColor = Color.FromArgb(216, 216, 222);
             _logCard.Controls.Add(_logHost);
         }
 
@@ -1379,12 +1336,12 @@ namespace SpeedModLauncher
             }
 
             // Page 0
-            _statusCard.Title = Loc.T("Папка Hearthstone и состояние мода", "Hearthstone Folder & Mod Status");
+            _statusCard.Title = Loc.T("Папка Hearthstone и состояние мода", "Hearthstone & Mod Status");
             _browseButton.Text = Loc.T("Обзор…", "Browse…");
             _openFolderButton.Text = Loc.T("Папка", "Folder");
             _toolTip.SetToolTip(_openFolderButton, Loc.T("Открыть папку с файлами мода и SpeedMod.json", "Open folder with SpeedMod.dll and SpeedMod.json"));
 
-            _launchButton.Text = Loc.T("ИГРАТЬ", "PLAY");
+            _launchButton.Text = Loc.T("Играть", "Play");
             _toolTip.SetToolTip(_launchButton, Loc.T(
                 "Автоматически установит/обновит мод при необходимости, сохранит настройки и запустит Hearthstone",
                 "Automatically installs/updates mod if needed, saves settings and launches Hearthstone"));
@@ -1394,7 +1351,7 @@ namespace SpeedModLauncher
                 "Выключите, если держите лаунчер на втором мониторе или в трее",
                 "Turn off if keeping launcher open on second monitor or tray"));
 
-            _speedCard.Title = Loc.T("Управление скоростью и реконнект", "Speed Control & Fast Reconnect");
+            _speedCard.Title = Loc.T("Управление скоростью", "Speed Control");
             _toolTip.SetToolTip(_minusButton, Loc.T("Уменьшить скорость на шаг", "Decrease speed by step"));
             _toolTip.SetToolTip(_plusButton, Loc.T("Увеличить скорость на шаг", "Increase speed by step"));
             _toolTip.SetToolTip(_speedReadout, Loc.T("Нажмите для переключения x1 <-> предыдущая скорость", "Click to toggle x1 <-> remembered speed"));
@@ -1412,7 +1369,7 @@ namespace SpeedModLauncher
             _autoMenuLabel.Text = Loc.T("Меню", "Menu");
             _autoShopLabel.Text = Loc.T("Таверна", "Shop");
             _autoCombatLabel.Text = Loc.T("Бой", "Combat");
-            _autoRampLabel.Text = Loc.T("Разгон через (с)", "Long combat (s)");
+            _autoRampLabel.Text = Loc.T("Разгон (с)", "Ramp (s)");
             _toolTip.SetToolTip(_autoMenuStepper, Loc.T("Скорость в главном меню и на выборе героя", "Speed in main menu and hero selection"));
             _toolTip.SetToolTip(_autoShopStepper, Loc.T("Скорость в фазе покупок (Таверна БГ)", "Speed during Battlegrounds Shop phase"));
             _toolTip.SetToolTip(_autoCombatStepper, Loc.T("Базовая скорость в фазе боя БГ", "Initial speed during Battlegrounds Combat phase"));
@@ -1528,14 +1485,14 @@ namespace SpeedModLauncher
         /// <summary>Gives each button group one font size that fits its longest RU/EN caption.</summary>
         private void ApplyUniformButtonFonts()
         {
-            UniformFonts(_navButtons, 10.75f);
-            UniformFonts(_bgTabButtons, 9.5f);
-            UniformFonts(new RoundButton[] { _playerLogButton, _copyLogButton, _clearLogButton }, 9f);
-            UniformFonts(new RoundButton[] { _checkCascButton, _recoverCascButton }, 9.25f);
-            UniformFonts(new RoundButton[] { _openBgBrowserButton, _updateBgButton }, 9.25f);
-            UniformFonts(new RoundButton[] { _installButton, _restoreButton }, 11.5f);
-            UniformFonts(new RoundButton[] { _defaultsButton, _saveSettingsButton }, 10f);
-            UniformFonts(new RoundButton[] { _browseButton, _openFolderButton }, 9.5f);
+            UniformFonts(_navButtons, 9.5f);
+            UniformFonts(_bgTabButtons, 8.75f);
+            UniformFonts(new RoundButton[] { _playerLogButton, _copyLogButton, _clearLogButton }, 8.5f);
+            UniformFonts(new RoundButton[] { _checkCascButton, _recoverCascButton }, 8.75f);
+            UniformFonts(new RoundButton[] { _openBgBrowserButton, _updateBgButton }, 8.75f);
+            UniformFonts(new RoundButton[] { _installButton, _restoreButton }, 9.5f);
+            UniformFonts(new RoundButton[] { _defaultsButton, _saveSettingsButton }, 9.25f);
+            UniformFonts(new RoundButton[] { _browseButton, _openFolderButton }, 9f);
         }
 
         private static void UniformFonts(RoundButton[] group, float baseSize)
@@ -1798,13 +1755,13 @@ namespace SpeedModLauncher
             {
                 _gameRunningPill.Text = Loc.T("Hearthstone запущен", "Hearthstone running");
                 _gameRunningPill.DotColor = Theme.Green;
-                _gameRunningPill.BorderColor = Color.FromArgb(44, 124, 84);
+                _gameRunningPill.ForeColor = Theme.TextPrimary;
             }
             else
             {
                 _gameRunningPill.Text = Loc.T("Игра не запущена", "Game not running");
-                _gameRunningPill.DotColor = Theme.TextMuted;
-                _gameRunningPill.BorderColor = Theme.CardBorder;
+                _gameRunningPill.DotColor = Theme.TextDim;
+                _gameRunningPill.ForeColor = Theme.TextMuted;
             }
 
             if (status.GameRunning)
@@ -1817,7 +1774,7 @@ namespace SpeedModLauncher
                                 "Mod is active. Speed controls, presets and reconnect apply live."))
                     : Loc.T("Игра запущена без мода. Закройте игру для установки.",
                             "Game is running without the mod. Close Hearthstone to install.");
-                SetStatusDisplay(Theme.TealHover, Loc.T("Игра запущена", "Game running"), detail, Theme.TealHover);
+                SetStatusDisplay(Theme.TealHover, Loc.T("Игра запущена", "Game running"), detail, Theme.TextPrimary);
             }
             else if (status.BrokenInstall)
             {
@@ -1835,13 +1792,13 @@ namespace SpeedModLauncher
             {
                 SetStatusDisplay(Theme.GoldBright, Loc.T("Доступно обновление мода", "Mod update available"),
                     Loc.T("В игре установлена старая версия SpeedMod.dll. Нажмите «Обновить мод» или «Запустить игру».",
-                          "An older SpeedMod.dll is installed. Click \"Update Mod\" or \"Launch Game\"."), Theme.GoldBright);
+                          "An older SpeedMod.dll is installed. Click \"Update Mod\" or \"Launch Game\"."), Theme.TextPrimary);
             }
             else if (status.Ready)
             {
                 SetStatusDisplay(Theme.Green, Loc.T("Мод установлен и готов", "Mod installed & ready"),
                     Loc.T("Скорость, Помощник БГ и переподключение готовы к работе.",
-                          "Speed control, BG Assistant and fast reconnect are ready."), Theme.Green);
+                          "Speed control, BG Assistant and fast reconnect are ready."), Theme.TextPrimary);
             }
             else if (status.StaleBackup)
             {
@@ -1979,14 +1936,14 @@ namespace SpeedModLauncher
                     allGood ? "✓" : "!", buildPart, originPart, okHooks, totalHooks, onlinePart);
 
                 if (totalHooks > 0 && okHooks < totalHooks) col = Theme.Red;
-                else if (allGood && (_onlineInfo == null || !_onlineInfo.Success || _onlineInfo.MatchesLocalBuild)) col = Theme.Green;
+                else if (allGood && (_onlineInfo == null || !_onlineInfo.Success || _onlineInfo.MatchesLocalBuild)) col = Theme.GreenSoft;
                 else col = Theme.Amber;
             }
 
             _cascSummaryLabel.Text = txt;
             _cascSummaryLabel.ForeColor = col;
             _cascOverviewLabel.Text = txt;
-            _cascOverviewLabel.ForeColor = col;
+            _cascOverviewLabel.ForeColor = (col == Theme.GreenSoft) ? Theme.TextMuted : col;
         }
 
         private void StartBackgroundCascCheck(bool verboseLog)
@@ -2454,25 +2411,22 @@ namespace SpeedModLauncher
 
             _speedReadout.Text = txt;
             _speedReadout.Lit = boosted;
-            _speedReadout.ForeColor = boosted ? Theme.GoldBright : Theme.TextMuted;
-            _speedReadout.BorderColor = boosted ? Theme.GoldBorder : Theme.InputBorder;
-            _speedReadout.FillColor = boosted ? Color.FromArgb(46, 36, 18) : Theme.InputBg;
+            _speedReadout.ForeColor = boosted ? Theme.TextPrimary : Theme.TextMuted;
 
             if (_autoSpeedToggle.Checked)
             {
                 _headerSpeedBadge.Text = "AUTO";
+                _headerSpeedBadge.ShowDot = true;
+                _headerSpeedBadge.DotColor = Theme.Green;
                 _headerSpeedBadge.Look = PillLook.TealPlate;
-                _headerSpeedBadge.ForeColor = Theme.TealHover;
-                _headerSpeedBadge.BorderColor = Theme.Teal;
-                _headerSpeedBadge.FillColor = Color.FromArgb(16, 46, 45);
+                _headerSpeedBadge.ForeColor = Color.FromArgb(224, 245, 238);
             }
             else
             {
                 _headerSpeedBadge.Text = txt;
+                _headerSpeedBadge.ShowDot = false;
                 _headerSpeedBadge.Look = boosted ? PillLook.GoldPlate : PillLook.BronzePlate;
                 _headerSpeedBadge.ForeColor = boosted ? Theme.GoldBright : Theme.TextMuted;
-                _headerSpeedBadge.BorderColor = boosted ? Theme.GoldBorder : Theme.InputBorder;
-                _headerSpeedBadge.FillColor = boosted ? Theme.GoldBg : Theme.InputBg;
             }
 
             float maxVal = (float)_maxStepper.Value;
@@ -2899,25 +2853,25 @@ namespace SpeedModLauncher
             bool sel = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
             if (sel)
             {
-                using (LinearGradientBrush br = new LinearGradientBrush(e.Bounds, Color.FromArgb(128, 88, 34), Color.FromArgb(78, 52, 20), 90f))
+                using (SolidBrush br = new SolidBrush(Color.FromArgb(40, 40, 46)))
                 {
                     e.Graphics.FillRectangle(br, e.Bounds);
                 }
-                using (SolidBrush bar = new SolidBrush(Theme.GoldBright))
+                using (SolidBrush bar = new SolidBrush(Theme.Gold))
                 {
-                    e.Graphics.FillRectangle(bar, e.Bounds.X, e.Bounds.Y + 3, 3, e.Bounds.Height - 6);
+                    e.Graphics.FillRectangle(bar, e.Bounds.X, e.Bounds.Y + 4, 2, e.Bounds.Height - 8);
                 }
             }
             else
             {
-                using (SolidBrush br = new SolidBrush(e.Index % 2 == 0 ? Theme.InputBg : Color.FromArgb(28, 18, 11)))
+                using (SolidBrush br = new SolidBrush(e.Index % 2 == 0 ? Theme.InputBg : Color.FromArgb(24, 24, 27)))
                 {
                     e.Graphics.FillRectangle(br, e.Bounds);
                 }
             }
             Rectangle r = new Rectangle(e.Bounds.X + 10, e.Bounds.Y, Math.Max(10, e.Bounds.Width - 14), e.Bounds.Height);
             TextRenderer.DrawText(e.Graphics, _bgListBox.Items[e.Index].ToString(), Font, r,
-                sel ? Color.FromArgb(255, 244, 214) : Theme.TextPrimary,
+                sel ? Theme.TextPrimary : Color.FromArgb(212, 212, 218),
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
@@ -3091,9 +3045,9 @@ namespace SpeedModLauncher
                           "BG Database: {0} comps · {1} Timewarped · {2} unique · {3} heroes"),
                     _bgDb.Comps.Count, _bgDb.Timewarped.Count, _bgDb.UniqueCards.Count, _bgDb.Heroes.Count);
                 _bgSummaryLabel.Text = summary;
-                _bgSummaryLabel.ForeColor = Theme.Green;
+                _bgSummaryLabel.ForeColor = Theme.GreenSoft;
                 _bgOverviewLabel.Text = summary;
-                _bgOverviewLabel.ForeColor = Theme.Green;
+                _bgOverviewLabel.ForeColor = Theme.TextMuted;
             }
 
             if (_activePage == 2) PopulateEmbeddedBgList();

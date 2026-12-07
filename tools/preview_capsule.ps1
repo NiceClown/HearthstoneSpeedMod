@@ -6,7 +6,7 @@
 # is extracted and compiled verbatim.
 #
 # Usage:
-#   powershell -ExecutionPolicy Bypass -File .\tools\preview_capsule.ps1 [-OutDir <dir>] [-Backdrop <image>] [-FontName Georgia]
+#   powershell -ExecutionPolicy Bypass -File .\tools\preview_capsule.ps1 [-OutDir <dir>] [-Backdrop <image>] [-FontName "Segoe UI"] [-Lang ru|en|both]
 #
 # Output: capsule_states_s1.0.png, capsule_states_s1.5.png, capsule_hero.png
 
@@ -14,7 +14,9 @@
 param(
     [string]$OutDir = '',
     [string]$Backdrop = '',
-    [string]$FontName = 'Georgia'
+    [string]$FontName = 'Segoe UI',
+    [ValidateSet('ru', 'en', 'both')]
+    [string]$Lang = 'ru'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,11 +68,12 @@ $layoutCode
     public static class Renderer
     {
         public static readonly Dictionary<string, Bitmap> Skin = new Dictionary<string, Bitmap>(StringComparer.Ordinal);
-        public static string FontName = "Georgia";
+        public static string FontName = "Segoe UI";
         public static int Missing;
 
         public static void LoadSkin(string dir)
         {
+            Skin.Clear();
             foreach (string f in Directory.GetFiles(dir, "*.png"))
             {
                 using (Bitmap tmp = new Bitmap(f))
@@ -151,11 +154,6 @@ $layoutCode
             return Color.FromArgb((int)(Math.Max(0, Math.Min(1, a)) * 255), (int)(r * 255), (int)(gg * 255), (int)(b * 255));
         }
 
-        static void Text(Graphics g, CapRect r, string text, float px, Color col, Color shadow, float off, bool left, bool bold)
-        {
-            Text(g, r, text, px, col, shadow, off, off, left, bold);
-        }
-
         static void Text(Graphics g, CapRect r, string text, float px, Color col, Color shadow, float dx, float dy, bool left, bool bold)
         {
             using (Font f = MakeFont(px, bold))
@@ -178,27 +176,28 @@ $layoutCode
             int st = !enabled ? 3 : (pressed ? 2 : ((hovered || active) ? 1 : 0));
             Bitmap bg = S(blue ? blueK[st] : amber[st]);
             bool grey = dim || (st == 3 && (blue || S(amber[3]) == null));
-            if (grey) Full(g, bg, rect, 0.55f, 0.56f, 0.60f, al); else Full(g, bg, rect, 1, 1, 1, al);
-            float off = pressed ? Math.Max(1f, (float)Math.Round(scale)) : 0f;
+            if (grey) Full(g, bg, rect, 0.60f, 0.62f, 0.66f, al * 0.70f); else Full(g, bg, rect, 1, 1, 1, al);
+            float off = pressed ? Math.Max(1f, (float)Math.Round(scale * 0.75f)) : 0f;
             float gs = (float)Math.Round(rect.H * (glyph == "glyph_bg" ? CapsuleLayout.BookGlyphFrac : CapsuleLayout.GlyphFrac));
             CapRect gr = new CapRect((float)Math.Round(rect.X + (rect.W - gs) * 0.5f), (float)Math.Round(rect.Y + (rect.H - gs) * 0.5f) + off, gs, gs);
-            if (!enabled) Fit(g, S(glyph), gr, 0.62f, 0.62f, 0.62f, al * 0.75f);
-            else if (dim) Fit(g, S(glyph), gr, 0.72f, 0.72f, 0.76f, al * 0.70f);
+            if (!enabled) Fit(g, S(glyph), gr, 0.66f, 0.68f, 0.72f, al * 0.42f);
+            else if (dim) Fit(g, S(glyph), gr, 0.72f, 0.74f, 0.78f, al * 0.55f);
             else Fit(g, S(glyph), gr, 1, 1, 1, al);
         }
 
-        // Mirrors SpeedModOverlay.DrawSpeedPill / DrawPingPill / DrawTooltip (art path).
+        // Mirrors SpeedModOverlay.DrawSpeedPill / DrawPingPill / DrawTooltip (Apple Liquid Glass art path).
         public static void DrawCapsule(Graphics g, float x, float y, float scale, State st, float screenW, float screenH)
         {
             CapsuleLayout lay = CapsuleLayout.Build(x, y, scale, st.ShowBg);
             bool hoverBar = st.Hover.Length > 0;
             float baseA = Math.Max(0.35f, Math.Min(1f, st.Opacity));
             float al = hoverBar ? baseA : Math.Max(0.30f, Math.Min(1f, baseA * 0.85f));
-            float shadow = Math.Max(1f, (float)Math.Round(scale));
-            float engrave = Math.Max(1f, (float)Math.Floor(scale));
+            float shadowY = Math.Max(1f, (float)Math.Round(scale * 0.75f));
+            Color softShadow = C(0f, 0f, 0f, 0.45f * al);
 
             Sliced(g, S("bar"), lay.Bar, "bar", 1, 1, 1, al);
-            if (st.Locked) Fit(g, S("grip"), lay.Grip, 0.62f, 0.58f, 0.52f, al * 0.55f); else Fit(g, S("grip"), lay.Grip, 1, 1, 1, al);
+            if (st.Locked) Fit(g, S("grip"), lay.Grip, 0.65f, 0.66f, 0.70f, al * 0.42f);
+            else Fit(g, S("grip"), lay.Grip, 1, 1, 1, al * 0.85f);
 
             bool canDec = st.Speed > st.MinSpeed + 0.001f;
             bool canInc = st.Speed < st.MaxSpeed - 0.001f;
@@ -212,8 +211,10 @@ $layoutCode
             float size = (float)Math.Round(CapsuleLayout.SpeedFont * scale);
             float maxW = lay.Speed.W * CapsuleLayout.SpeedTextFrac;
             while (size > 8 && Measure(g, sp, size, true) > maxW) size--;
-            Color spCol = canDec ? (hs ? C(1f, 0.93f, 0.66f, al) : C(1f, 0.84f, 0.45f, al)) : (hs ? C(0.98f, 0.94f, 0.86f, al) : C(0.86f, 0.79f, 0.66f, al));
-            Text(g, new CapRect(lay.Speed.X, lay.Speed.Y - (float)Math.Round(scale), lay.Speed.W, lay.Speed.H), sp, size, spCol, C(0.10f, 0.05f, 0.02f, 0.92f * al), shadow, false, true);
+            Color spCol = canDec
+                ? (hs ? C(1f, 0.90f, 0.64f, al) : C(0.95f, 0.80f, 0.50f, al))
+                : (hs ? C(0.96f, 0.97f, 0.99f, al) : C(0.84f, 0.85f, 0.88f, al));
+            Text(g, lay.Speed, sp, size, spCol, softShadow, 0f, shadowY, false, true);
 
             bool ph = canInc && st.Hover == "plus";
             Gem(g, lay.Plus, false, "glyph_plus", canInc, ph, ph && st.Pressed, false, false, scale, al);
@@ -222,25 +223,39 @@ $layoutCode
             bool maxH = st.Hover == "max";
             float plaque = (float)Math.Round(CapsuleLayout.PlaqueFont * scale);
             Bitmap maxArt = S(atMax ? "plaque_gold_active" : (maxH ? "plaque_gold_hover" : "plaque_gold_normal")) ?? S("plaque_gold_normal");
-            float k = maxH && st.Pressed ? 0.84f : 1f;
+            float k = maxH && st.Pressed ? 0.86f : 1f;
             Sliced(g, maxArt, lay.Max, "plaque_gold", k, k, k, al);
-            Text(g, lay.Max, "MAX", plaque, atMax ? C(0.15f, 0.07f, 0.02f, al) : C(0.17f, 0.09f, 0.03f, al), C(1f, 0.906f, 0.66f, 0.36f * al), 0f, engrave, false, true);
+            Color maxCol = atMax
+                ? C(1f, 0.93f, 0.72f, al)
+                : (maxH ? C(0.98f, 0.88f, 0.64f, al) : C(0.88f, 0.76f, 0.52f, al));
+            Text(g, lay.Max, "MAX", plaque, maxCol, softShadow, 0f, shadowY, false, true);
 
             bool autoActive = st.AutoOn && !st.AutoOverride;
             bool ramp = autoActive && st.AutoRamp;
             bool ah = st.Hover == "auto";
             Bitmap rampArt = ramp ? S(ah ? "plaque_gold_hover" : "plaque_gold_active") : null;
             Bitmap autoArt = S(autoActive ? (ah ? "plaque_teal_hover" : "plaque_teal_on") : "plaque_teal_off") ?? S("plaque_teal_on");
-            k = ah && st.Pressed ? 0.84f : 1f;
+            k = ah && st.Pressed ? 0.86f : 1f;
             if (rampArt != null) Sliced(g, rampArt, lay.Auto, "plaque_gold", k, k, k, al);
             else Sliced(g, autoArt, lay.Auto, "plaque_teal", k, k, k, al);
-            if (!autoActive && ah) Sliced(g, S("plaque_teal_hover"), lay.Auto, "plaque_teal", 1, 1, 1, al * 0.30f);
-            Color autoCol = autoActive ? C(0.97f, 1f, 0.95f, al) : (st.AutoOn && st.AutoOverride ? C(1f, 0.80f, 0.40f, al) : (ah ? C(0.96f, 0.93f, 0.86f, al) : C(0.80f, 0.76f, 0.68f, al)));
+            if (!autoActive && ah)
+            {
+                string glowKey = st.AutoOn && st.AutoOverride ? "plaque_gold_hover" : "plaque_teal_hover";
+                string sliceKey = st.AutoOn && st.AutoOverride ? "plaque_gold" : "plaque_teal";
+                Sliced(g, S(glowKey), lay.Auto, sliceKey, 1, 1, 1, al * 0.22f);
+            }
+            Color autoCol = ramp
+                ? C(1f, 0.94f, 0.74f, al)
+                : (autoActive
+                    ? C(0.99f, 1f, 1f, al)
+                    : (st.AutoOn && st.AutoOverride
+                        ? C(0.96f, 0.78f, 0.44f, al)
+                        : (ah ? C(0.92f, 0.94f, 0.97f, al) : C(0.76f, 0.78f, 0.82f, al))));
             string autoLabel = st.AutoOverride ? "AUTO*" : "AUTO";
-            if (rampArt != null) Text(g, lay.Auto, autoLabel, plaque, C(0.15f, 0.07f, 0.02f, al), C(1f, 0.906f, 0.66f, 0.36f * al), 0f, engrave, false, true);
-            else Text(g, lay.Auto, autoLabel, plaque, autoCol, C(0.02f, 0.06f, 0.06f, 0.9f * al), shadow, false, true);
+            Color autoShadow = autoActive && !ramp ? C(0f, 0.08f, 0.08f, 0.42f * al) : softShadow;
+            Text(g, lay.Auto, autoLabel, plaque, autoCol, autoShadow, 0f, shadowY, false, true);
 
-            Fit(g, S("divider_v"), lay.Div, 1, 1, 1, al);
+            Fit(g, S("divider_v"), lay.Div, 1, 1, 1, al * 0.85f);
 
             bool rh = st.Hover == "rec";
             Gem(g, lay.Rec, true, "glyph_reconnect", true, rh && st.Cooldown <= 0, rh && st.Pressed && st.Cooldown <= 0, false, st.Cooldown > 0, scale, al);
@@ -257,15 +272,15 @@ $layoutCode
                 if (st.PingFail > 0) text += " \u00B7 " + st.PingFail.ToString() + "%!";
                 int level = CapsuleLayout.SignalLevel(st.PingMs, st.PingFail);
                 float psize = (float)Math.Round(CapsuleLayout.PingFont * scale);
-                float tw = Measure(g, text, psize, true);
+                float tw = Measure(g, text, psize, false);
                 CapRect pr = CapsuleLayout.PingRect(lay.Bar, true, tw, scale, screenW, screenH, 0, 0);
                 Sliced(g, S("ping_bar"), pr, "ping_bar", 1, 1, 1, pa);
                 float icon = (float)Math.Round(CapsuleLayout.PingIcon * scale);
                 Fit(g, S(level == 0 ? "signal_good" : (level == 1 ? "signal_mid" : "signal_bad")),
                     new CapRect(pr.X + (float)Math.Round(CapsuleLayout.PingPadL * scale), (float)Math.Round(pr.Y + (pr.H - icon) * 0.5f), icon, icon), 1, 1, 1, pa);
                 float tx = pr.X + CapsuleLayout.PingTextX(scale);
-                Color tc = level == 0 ? C(0.98f, 0.91f, 0.74f, pa) : (level == 1 ? C(1f, 0.80f, 0.40f, pa) : C(1f, 0.56f, 0.50f, pa));
-                Text(g, new CapRect(tx, pr.Y - (float)Math.Round(0.5f * scale), pr.XMax - tx, pr.H), text, psize, tc, C(0.08f, 0.04f, 0.02f, 0.92f * pa), shadow, true, true);
+                Color tc = level == 0 ? C(0.92f, 0.93f, 0.95f, pa) : (level == 1 ? C(0.98f, 0.80f, 0.46f, pa) : C(1f, 0.54f, 0.52f, pa));
+                Text(g, new CapRect(tx, pr.Y, pr.XMax - tx, pr.H), text, psize, tc, C(0f, 0f, 0f, 0.45f * pa), 0f, shadowY, true, false);
             }
 
             if (!string.IsNullOrEmpty(st.Tip))
@@ -273,8 +288,8 @@ $layoutCode
                 float tsize = (float)Math.Round(CapsuleLayout.TipFont * scale);
                 float tw = Measure(g, st.Tip, tsize, false);
                 CapRect tr = CapsuleLayout.TipRect(lay.Bar, tw, scale, screenW, screenH);
-                Sliced(g, S("tooltip"), tr, "tooltip", 1, 1, 1, 0.97f);
-                Text(g, tr, st.Tip, tsize, C(0.98f, 0.92f, 0.78f, 1f), C(0.05f, 0.03f, 0.01f, 0.9f), shadow, false, false);
+                Sliced(g, S("tooltip"), tr, "tooltip", 1, 1, 1, 0.95f);
+                Text(g, tr, st.Tip, tsize, C(0.93f, 0.94f, 0.96f, 1f), C(0f, 0f, 0f, 0.50f), 0f, shadowY, false, false);
             }
         }
 
@@ -287,33 +302,48 @@ $layoutCode
                 if (!string.IsNullOrEmpty(path) && File.Exists(path))
                 {
                     using (Bitmap src = new Bitmap(path))
-                    using (Bitmap small = new Bitmap(Math.Max(1, w / 14), Math.Max(1, h / 14)))
                     {
-                        using (Graphics gs = Graphics.FromImage(small))
+                        // Sample the pure upper tavern bokeh band (top 28%) so no central concept controls ghost behind
+                        // our rendered capsule, preserving aspect ratio and mirror-tiling smoothly on tall state sheets.
+                        int bandH = Math.Max(1, (int)(src.Height * 0.28f));
+                        int sw = Math.Max(16, w / 18);
+                        int sh = Math.Max(8, (int)Math.Round(sw * (float)bandH / Math.Max(1, src.Width)));
+                        using (Bitmap small = new Bitmap(sw, sh))
                         {
-                            gs.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                            gs.DrawImage(src, 0, 0, small.Width, small.Height);
+                            using (Graphics gs = Graphics.FromImage(small))
+                            {
+                                gs.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                                gs.DrawImage(src, new Rectangle(0, 0, sw, sh), new Rectangle(0, 0, src.Width, bandH), GraphicsUnit.Pixel);
+                            }
+                            using (TextureBrush tb = new TextureBrush(small, WrapMode.TileFlipXY))
+                            {
+                                float sx = (float)w / small.Width;
+                                float sy = Math.Max(sx, (float)h / small.Height * (h <= w ? 1f : 0.35f));
+                                tb.ScaleTransform(sx, sy);
+                                g.FillRectangle(tb, 0, 0, w, h);
+                            }
                         }
-                        g.DrawImage(small, -8, -8, w + 16, h + 16);
                     }
-                    using (Brush dark = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillRectangle(dark, 0, 0, w, h);
+                    using (Brush dark = new SolidBrush(Color.FromArgb(105, 10, 8, 16))) g.FillRectangle(dark, 0, 0, w, h);
                 }
                 else
                 {
-                    using (LinearGradientBrush lg = new LinearGradientBrush(new Rectangle(0, 0, w, h), Color.FromArgb(58, 34, 18), Color.FromArgb(24, 14, 9), 90f))
+                    using (LinearGradientBrush lg = new LinearGradientBrush(new Rectangle(0, 0, w, h), Color.FromArgb(42, 27, 46), Color.FromArgb(20, 14, 24), 90f))
                         g.FillRectangle(lg, 0, 0, w, h);
-                    Random rnd = new Random(7);
-                    for (int i = 0; i < 26; i++)
+                    Random rnd = new Random(11);
+                    for (int i = 0; i < 28; i++)
                     {
                         float cx = (float)rnd.NextDouble() * w, cy = (float)rnd.NextDouble() * h;
-                        float rad = 30 + (float)rnd.NextDouble() * 160;
+                        float rad = 40 + (float)rnd.NextDouble() * 170;
                         using (GraphicsPath gp = new GraphicsPath())
                         {
                             gp.AddEllipse(cx - rad, cy - rad, rad * 2, rad * 2);
                             using (PathGradientBrush pb = new PathGradientBrush(gp))
                             {
-                                bool lamp = i % 4 == 0;
-                                pb.CenterColor = lamp ? Color.FromArgb(110, 255, 176, 80) : Color.FromArgb(60, 120, 70, 35);
+                                int kind = i % 3;
+                                pb.CenterColor = kind == 0
+                                    ? Color.FromArgb(92, 232, 152, 74)
+                                    : (kind == 1 ? Color.FromArgb(62, 114, 64, 128) : Color.FromArgb(48, 126, 78, 52));
                                 pb.SurroundColors = new Color[] { Color.FromArgb(0, 0, 0, 0) };
                                 g.FillEllipse(pb, cx - rad, cy - rad, rad * 2, rad * 2);
                             }
@@ -336,10 +366,10 @@ $layoutCode
         public static void Sheet(string outPath, float scale, List<State> states, string backdrop)
         {
             float barW = CapsuleLayout.Width(scale, true);
-            float rowH = (float)Math.Round(CapsuleLayout.BarH * scale + CapsuleLayout.PingH * scale + 22 * scale);
-            int labelW = 170;
-            int w = (int)(labelW + barW + 40);
-            int h = (int)(rowH * states.Count + 30);
+            float rowH = (float)Math.Round(CapsuleLayout.BarH * scale + CapsuleLayout.PingH * scale + 24 * scale);
+            int labelW = 165;
+            int w = (int)(labelW + barW + 44);
+            int h = (int)(rowH * states.Count + 28);
             using (Bitmap bmp = MakeBackdrop(w, h, backdrop))
             using (Graphics g = Graphics.FromImage(bmp))
             {
@@ -347,28 +377,30 @@ $layoutCode
                 for (int i = 0; i < states.Count; i++)
                 {
                     float y = 14 + i * rowH;
-                    using (Font f = new Font("Segoe UI", 12f, FontStyle.Bold, GraphicsUnit.Pixel))
-                    using (Brush b = new SolidBrush(Color.FromArgb(235, 240, 225, 200)))
-                        g.DrawString(states[i].Label, f, b, 10, y + CapsuleLayout.BarH * scale * 0.5f - 8);
+                    using (Font f = new Font(FontName, 12f, FontStyle.Regular, GraphicsUnit.Pixel))
+                    using (Brush b = new SolidBrush(Color.FromArgb(220, 230, 232, 238)))
+                        g.DrawString(states[i].Label, f, b, 14, y + CapsuleLayout.BarH * scale * 0.5f - 8);
                     DrawCapsule(g, labelW, y, scale, states[i], w, h + 400);
                 }
                 bmp.Save(outPath, ImageFormat.Png);
             }
         }
 
-        public static void Hero(string outPath, string backdrop)
+        public static void Hero(string outPath, string backdrop, string autoTip)
         {
-            int w = 960, h = 300;
+            float barW = CapsuleLayout.Width(1.0f, true);
+            int w = 520, h = 230;
+            float cx = (float)Math.Round((w - barW) * 0.5f);
             using (Bitmap bmp = MakeBackdrop(w, h, backdrop))
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 Setup(g);
                 State a = new State();
                 a.Speed = 3f; a.AutoOn = true; a.Hover = "plus"; a.PingMs = 42;
-                DrawCapsule(g, 40, 40, 1.0f, a, w, h);
+                DrawCapsule(g, cx, 36, 1.0f, a, w, h);
                 State b = new State();
-                b.Speed = 3f; b.Hover = "auto"; b.Tip = "Авто-скорость: ВЫКЛ · Меню x1 · Таверна x2 · Бой x6";
-                DrawCapsule(g, 40, 170, 1.0f, b, w, h);
+                b.Speed = 3f; b.Hover = "auto"; b.Tip = autoTip;
+                DrawCapsule(g, cx, 134, 1.0f, b, w, h);
                 bmp.Save(outPath, ImageFormat.Png);
             }
         }
@@ -386,28 +418,55 @@ function New-State([hashtable]$p) {
     return $s
 }
 
-$states = New-Object 'System.Collections.Generic.List[CapsulePreview.State]'
-$states.Add((New-State @{ Label = 'Normal'; Speed = 3 }))
-$states.Add((New-State @{ Label = 'Hover +'; Speed = 3; Hover = 'plus'; Tip = 'Быстрее (+шаг, колёсико +0.25)' }))
-$states.Add((New-State @{ Label = 'Pressed - / x1'; Speed = 1; Hover = 'minus'; Pressed = $true }))
-$states.Add((New-State @{ Label = 'AUTO on'; Speed = 2; AutoOn = $true }))
-$states.Add((New-State @{ Label = 'AUTO ramp'; Speed = 4.5; AutoOn = $true; AutoRamp = $true }))
-$states.Add((New-State @{ Label = 'AUTO* override'; Speed = 5; AutoOn = $true; AutoOverride = $true }))
-$states.Add((New-State @{ Label = 'At MAX x10'; Speed = 10; Hover = 'max' }))
-$states.Add((New-State @{ Label = 'Reconnect cooldown'; Speed = 3; Cooldown = 3.2; Hover = 'rec'; Tip = 'Подождите 3.2 с' }))
-$states.Add((New-State @{ Label = 'BG open, x2.25'; Speed = 2.25; BgOpen = $true }))
-$states.Add((New-State @{ Label = 'Ping good'; Speed = 3; PingMs = 42 }))
-$states.Add((New-State @{ Label = 'Ping mid'; Speed = 3; PingMs = 96; PingRegion = 'US' }))
-$states.Add((New-State @{ Label = 'Ping bad'; Speed = 3; PingMs = 180; PingFail = 12 }))
-$states.Add((New-State @{ Label = 'No BG, locked'; Speed = 6; ShowBg = $false; Locked = $true; Opacity = 0.6 }))
-
-foreach ($sc in @(1.0, 1.5)) {
-    $name = 'capsule_states_s' + $sc.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) + '.png'
-    [CapsulePreview.Renderer]::Sheet((Join-Path $OutDir $name), [single]$sc, $states, $Backdrop)
-    Write-Host ('Wrote ' + (Join-Path $OutDir $name))
+function Build-States([string]$locale) {
+    $isEn = ($locale -eq 'en')
+    $list = New-Object 'System.Collections.Generic.List[CapsulePreview.State]'
+    $list.Add((New-State @{ Label = 'Normal'; Speed = 3 }))
+    $list.Add((New-State @{
+        Label = 'Hover +'; Speed = 3; Hover = 'plus';
+        Tip = $(if ($isEn) { 'Faster (+step, wheel +0.25)' } else { 'Быстрее (+шаг, колёсико +0.25)' })
+    }))
+    $list.Add((New-State @{ Label = 'Pressed - / x1'; Speed = 1; Hover = 'minus'; Pressed = $true }))
+    $list.Add((New-State @{ Label = 'AUTO on'; Speed = 2; AutoOn = $true }))
+    $list.Add((New-State @{ Label = 'AUTO ramp'; Speed = 4.5; AutoOn = $true; AutoRamp = $true }))
+    $list.Add((New-State @{ Label = 'AUTO* override'; Speed = 5; AutoOn = $true; AutoOverride = $true }))
+    $list.Add((New-State @{ Label = 'At MAX x10'; Speed = 10; Hover = 'max' }))
+    $list.Add((New-State @{
+        Label = 'Reconnect cooldown'; Speed = 3; Cooldown = 3.2; Hover = 'rec';
+        Tip = $(if ($isEn) { 'Wait 3.2s' } else { 'Подождите 3.2 с' })
+    }))
+    $list.Add((New-State @{ Label = 'BG open, x2.25'; Speed = 2.25; BgOpen = $true }))
+    $list.Add((New-State @{ Label = 'Ping good'; Speed = 3; PingMs = 42 }))
+    $list.Add((New-State @{ Label = 'Ping mid'; Speed = 3; PingMs = 96; PingRegion = 'US' }))
+    $list.Add((New-State @{ Label = 'Ping bad'; Speed = 3; PingMs = 180; PingFail = 12 }))
+    $list.Add((New-State @{ Label = 'No BG, locked'; Speed = 6; ShowBg = $false; Locked = $true; Opacity = 0.6 }))
+    return ,$list
 }
-[CapsulePreview.Renderer]::Hero((Join-Path $OutDir 'capsule_hero.png'), $Backdrop)
-Write-Host ('Wrote ' + (Join-Path $OutDir 'capsule_hero.png'))
+
+function Render-Locale([string]$locale, [string]$suffix) {
+    $states = Build-States $locale
+    foreach ($sc in @(1.0, 1.5)) {
+        $name = 'capsule_states_s' + $sc.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) + $suffix + '.png'
+        [CapsulePreview.Renderer]::Sheet((Join-Path $OutDir $name), [single]$sc, $states, $Backdrop)
+        Write-Host ('Wrote ' + (Join-Path $OutDir $name))
+    }
+    $heroTip = if ($locale -eq 'en') {
+        'Auto-Speed: OFF · Menu x1 · Shop x2 · Combat x6'
+    } else {
+        'Авто-скорость: ВЫКЛ · Меню x1 · Таверна x2 · Бой x6'
+    }
+    $heroName = 'capsule_hero' + $suffix + '.png'
+    [CapsulePreview.Renderer]::Hero((Join-Path $OutDir $heroName), $Backdrop, $heroTip)
+    Write-Host ('Wrote ' + (Join-Path $OutDir $heroName))
+}
+
+if ($Lang -eq 'both') {
+    Render-Locale 'ru' ''
+    Render-Locale 'en' '_en'
+} else {
+    Render-Locale $Lang ''
+}
+
 if ([CapsulePreview.Renderer]::Missing -gt 0) {
     Write-Warning ('Missing capsule art drawn as magenta boxes: ' + [CapsulePreview.Renderer]::Missing)
 }
