@@ -1453,7 +1453,7 @@ namespace SpeedMod
     }
 
     /// <summary>
-    /// Compact draggable Hearthstone-themed IMGUI overlay with '-', speed pill, '+', and 'Reconnect'.
+    /// Compact draggable Apple Liquid Glass / Dynamic Island IMGUI overlay with '-', speed pill, '+', MAX, AUTO, Reconnect and BG.
     /// Controlled via ShowOverlay in SpeedMod.json without extra IL hooks.
     /// </summary>
     public sealed class SpeedModOverlay : MonoBehaviour
@@ -1490,36 +1490,39 @@ namespace SpeedMod
         internal sealed class CapsuleLayout
         {
             // Design metrics in px at 1080p with OverlayScale 1.0 (scaled by pillScale).
-            public const float BarH = 44f;
-            public const float EdgePad = 33f;     // bar edge -> grip (ornamental end cap)
-            public const float GripW = 10f;
-            public const float GripH = 26f;
-            public const float GemD = 34f;
-            public const float MedW = 66f;
-            public const float MedH = 46f;
-            public const float MaxW = 56f;
+            // Sleek Apple Liquid Glass / Dynamic Island proportions (~38px pill height).
+            public const float BarH = 38f;
+            public const float EdgePadL = 13f;    // left pill edge -> 6-dot silver grip
+            public const float EdgePadR = 6f;     // right circular button -> right pill edge (concentric with R=19)
+            public const float GripW = 8f;
+            public const float GripH = 20f;
+            public const float GemD = 28f;
+            public const float MedW = 54f;
+            public const float MedH = 26f;        // recessed frosted speed pill inside the bar
+            public const float MaxW = 48f;
             public const float MaxH = 26f;
-            public const float AutoW = 66f;
-            public const float AutoH = 28f;
-            public const float DivW = 6f;
-            public const float DivH = 32f;
-            public const float GapS = 2f;         // gem <-> medallion
-            public const float GapM = 5f;         // between groups
-            public const float GlyphFrac = 0.60f; // glyph size relative to gem diameter
-            public const float BookGlyphFrac = 0.72f; // BG tome glyph (more detail)
-            public const float SpeedFont = 18f;
-            public const float SpeedTextFrac = 0.48f; // usable text width inside the laurel medallion
-            public const float PlaqueFont = 12f;
-            public const float PingH = 26f;
-            public const float PingPadL = 7f;
-            public const float PingIcon = 20f;
+            public const float AutoW = 58f;
+            public const float AutoH = 26f;
+            public const float DivW = 3f;
+            public const float DivH = 22f;
+            public const float GapS = 5f;         // circular button <-> recessed speed pill
+            public const float GapM = 7f;         // between groups
+            public const float GapPill = 6f;      // MAX <-> AUTO, Reconnect <-> BG
+            public const float GlyphFrac = 0.54f; // crisp thin SF-style glyph inside circular glass button
+            public const float BookGlyphFrac = 0.58f; // open-book BG glyph
+            public const float SpeedFont = 15f;
+            public const float SpeedTextFrac = 0.80f; // usable text width inside the frosted speed pill
+            public const float PlaqueFont = 11f;
+            public const float PingH = 22f;
+            public const float PingPadL = 8f;
+            public const float PingIcon = 13f;
             public const float PingIconGap = 5f;
-            public const float PingPadR = 14f;
-            public const float PingMinW = 112f;
-            public const float PingFont = 12f;
-            public const float TipH = 26f;
-            public const float TipPadX = 14f;
-            public const float TipFont = 12f;
+            public const float PingPadR = 10f;
+            public const float PingMinW = 94f;
+            public const float PingFont = 11f;
+            public const float TipH = 24f;
+            public const float TipPadX = 12f;
+            public const float TipFont = 11f;
 
             public float Scale;
             public bool ShowBg;
@@ -1546,11 +1549,11 @@ namespace SpeedMod
 
             private static float DesignWidth(bool showBg)
             {
-                float w = EdgePad + GripW + GapM + GemD + GapS + MedW + GapS + GemD + GapM + MaxW + GapM + AutoW
-                    + GapM + DivW + GapM + GemD + EdgePad;
+                float w = EdgePadL + GripW + GapM + GemD + GapS + MedW + GapS + GemD + GapM + MaxW + GapPill + AutoW
+                    + GapM + DivW + GapM + GemD + EdgePadR;
                 if (showBg)
                 {
-                    w += GapM + GemD;
+                    w += GapPill + GemD;
                 }
                 return w;
             }
@@ -1573,15 +1576,15 @@ namespace SpeedMod
                 float barH = Height(scale);
                 l.Bar = new CapRect(x, y, Width(scale, showBg), barH);
                 float cy = y + barH * 0.5f;
-                float u = EdgePad;
+                float u = EdgePadL;
                 l.Grip = l.Item(ref u, GripW, GripH, x, cy, GapM);
                 l.Minus = l.Item(ref u, GemD, GemD, x, cy, GapS);
                 l.Speed = l.Item(ref u, MedW, MedH, x, cy, GapS);
                 l.Plus = l.Item(ref u, GemD, GemD, x, cy, GapM);
-                l.Max = l.Item(ref u, MaxW, MaxH, x, cy, GapM);
+                l.Max = l.Item(ref u, MaxW, MaxH, x, cy, GapPill);
                 l.Auto = l.Item(ref u, AutoW, AutoH, x, cy, GapM);
                 l.Div = l.Item(ref u, DivW, DivH, x, cy, GapM);
-                l.Rec = l.Item(ref u, GemD, GemD, x, cy, showBg ? GapM : 0f);
+                l.Rec = l.Item(ref u, GemD, GemD, x, cy, showBg ? GapPill : 0f);
                 l.Bg = showBg ? l.Item(ref u, GemD, GemD, x, cy, 0f) : new CapRect(0f, 0f, 0f, 0f);
                 return l;
             }
@@ -1610,8 +1613,8 @@ namespace SpeedMod
                 float y;
                 if (hasBar)
                 {
-                    x = Clamp(bar.XMax - w - Rnd(EdgePad * 0.5f * scale), 4f, Math.Max(4f, screenW - w - 4f));
-                    y = (bar.YMax + h + 6f < screenH) ? (bar.YMax + Rnd(3f * scale)) : (bar.Y - h - Rnd(3f * scale));
+                    x = Clamp(bar.XMax - w - Rnd(EdgePadR * scale), 4f, Math.Max(4f, screenW - w - 4f));
+                    y = (bar.YMax + h + 8f < screenH) ? (bar.YMax + Rnd(5f * scale)) : (bar.Y - h - Rnd(5f * scale));
                 }
                 else
                 {
@@ -1626,7 +1629,7 @@ namespace SpeedMod
                 float h = Rnd(TipH * scale);
                 float w = Rnd(textW + 2f * TipPadX * scale);
                 float x = Clamp(bar.X + (bar.W - w) * 0.5f, 4f, Math.Max(4f, screenW - w - 4f));
-                float y = (bar.YMax + h + 8f < screenH) ? (bar.YMax + Rnd(4f * scale)) : (bar.Y - h - Rnd(4f * scale));
+                float y = (bar.YMax + h + 8f < screenH) ? (bar.YMax + Rnd(5f * scale)) : (bar.Y - h - Rnd(5f * scale));
                 return new CapRect(Rnd(x), Rnd(y), w, h);
             }
 
@@ -1646,10 +1649,10 @@ namespace SpeedMod
                 float c;
                 switch (key)
                 {
-                    case "bar": c = 86f * texH / 96f; break;
-                    case "ping_bar": c = 40f * texH / 64f; break;
-                    case "plaque_gold": c = 26f * texH / 72f; break;
-                    case "plaque_teal": c = 30f * texH / 72f; break;
+                    case "bar": c = 52f * texH / 96f; break;
+                    case "ping_bar": c = 34f * texH / 64f; break;
+                    case "plaque_gold": c = 36f * texH / 72f; break;
+                    case "plaque_teal": c = 36f * texH / 72f; break;
                     case "tooltip": c = 14f * texH / 64f; break;
                     default: c = texH * 0.45f; break;
                 }
@@ -1712,7 +1715,7 @@ namespace SpeedMod
         private GUIStyle m_tipStyle;
         private GUIContent m_noContent;
 
-        // Hearthstone-style art decoded from embedded PNGs on a worker thread.
+        // Apple Liquid Glass art decoded from embedded PNGs on a worker thread.
         private readonly System.Collections.Generic.Dictionary<string, Texture2D> m_skin =
             new System.Collections.Generic.Dictionary<string, Texture2D>(StringComparer.Ordinal);
         private readonly object m_skinLock = new object();
@@ -1720,12 +1723,6 @@ namespace SpeedMod
         private volatile int m_skinState; // 0 idle, 1 decoding, 2 decoded, 3 failed
         private bool m_skinApplied;
         private float m_skinStart;
-
-        private Font m_capFont;
-        private float m_nextFontSearch;
-        private int m_fontSearches;
-        private string m_fontCheckText;
-        private bool m_fontCheckOk;
 
         private string m_speedText;
         private int m_speedFontBase;
@@ -1916,23 +1913,14 @@ namespace SpeedMod
 
             GUI.depth = -1000;
             Color prevColor = GUI.color;
-            Font capFont = GetCapsuleFont();
-            GUISkin skin = GUI.skin;
-            Font prevFont = skin != null ? skin.font : null;
-            bool swapped = false;
             try
             {
-                if (skin != null && capFont != null && prevFont != capFont)
-                {
-                    skin.font = capFont;
-                    swapped = true;
-                }
-                m_textStyle.fontStyle = capFont != null ? FontStyle.Normal : FontStyle.Bold;
-                float shadow = Mathf.Max(1f, Mathf.Round(scale));
-                float engrave = Mathf.Max(1f, Mathf.Floor(scale));
+                m_textStyle.fontStyle = FontStyle.Bold;
+                float shadowY = Mathf.Max(1f, Mathf.Round(scale * 0.75f));
+                Color softShadow = new Color(0f, 0f, 0f, 0.45f);
                 bool pressedAny = m_mouseDown && !m_dragging;
 
-                // Carved wood bar with gold rims (3-slice).
+                // Sleek dark frosted glass pill bar (3-slice).
                 GUI.color = new Color(1f, 1f, 1f, m_alpha);
                 Texture2D barArt = Skin("bar");
                 if (barArt != null)
@@ -1941,33 +1929,33 @@ namespace SpeedMod
                 }
                 else
                 {
-                    DrawThreeSlice(barRect, m_barTex, 30f, 30f);
+                    DrawThreeSlice(barRect, m_barTex, 32f, 32f);
                 }
 
-                // Grip rivets (dimmer when the position is locked).
+                // Quiet 6-dot silver drag grip (dimmer when position is locked).
                 Texture2D gripArt = Skin("grip");
                 if (gripArt != null)
                 {
-                    GUI.color = lockPos ? new Color(0.62f, 0.58f, 0.52f, m_alpha * 0.55f) : new Color(1f, 1f, 1f, m_alpha);
+                    GUI.color = lockPos ? new Color(0.65f, 0.66f, 0.70f, m_alpha * 0.42f) : new Color(1f, 1f, 1f, m_alpha * 0.85f);
                     GUI.DrawTexture(gripRect, gripArt, ScaleMode.ScaleToFit, true);
                 }
                 else
                 {
                     GUI.color = lockPos
-                        ? new Color(0.55f, 0.50f, 0.44f, m_alpha * 0.35f)
-                        : new Color(0.84f, 0.72f, 0.48f, m_alpha * 0.78f);
+                        ? new Color(0.62f, 0.64f, 0.68f, m_alpha * 0.30f)
+                        : new Color(0.84f, 0.86f, 0.90f, m_alpha * 0.62f);
                     DrawCenteredIcon(gripRect, m_iconGrip, Mathf.Round(12f * scale));
                 }
 
                 float curSpeed = ModEntry.ActiveSpeed;
 
-                // − gem
+                // − circular frosted glass button
                 bool canDec = curSpeed > settings.MinSpeed + 0.001f;
                 bool minusHover = canDec && !m_dragging && minusRect.Contains(mouse);
                 DrawGemButton(minusRect, false, Skin("glyph_minus"), m_iconMinus, null,
                     canDec, minusHover, minusHover && pressedAny, false, false, scale);
 
-                // Laurel medallion with the speed readout.
+                // Recessed frosted speed pill (x3 in soft champagne-gold sans-serif).
                 bool hoverSpeed = !m_dragging && speedRect.Contains(mouse);
                 Texture2D med = Skin(hoverSpeed ? "medallion_hover" : "medallion_normal") ?? Skin("medallion_normal");
                 GUI.color = new Color(1f, 1f, 1f, m_alpha);
@@ -1975,26 +1963,25 @@ namespace SpeedMod
                 {
                     GUI.DrawTexture(speedRect, med, ScaleMode.StretchToFill, true);
                 }
-                else if (hoverSpeed)
+                else
                 {
-                    GUI.DrawTexture(speedRect, m_btnHover, ScaleMode.StretchToFill, true);
+                    GUI.DrawTexture(speedRect, hoverSpeed ? m_btnHover : m_btnDisabled, ScaleMode.StretchToFill, true);
                 }
                 string speedText = "x" + ModEntry.FormatSpeed(curSpeed);
                 int speedSize = FitSpeedFont(speedText, Mathf.RoundToInt(CapsuleLayout.SpeedFont * scale),
-                    speedRect.width * (med != null ? CapsuleLayout.SpeedTextFrac : 0.92f));
+                    speedRect.width * (med != null ? CapsuleLayout.SpeedTextFrac : 0.86f));
                 Color speedCol = canDec
-                    ? (hoverSpeed ? new Color(1f, 0.93f, 0.66f, 1f) : new Color(1f, 0.84f, 0.45f, 1f))
-                    : (hoverSpeed ? new Color(0.98f, 0.94f, 0.86f, 1f) : new Color(0.86f, 0.79f, 0.66f, 1f));
-                DrawText(new Rect(speedRect.x, speedRect.y - Mathf.Round(scale), speedRect.width, speedRect.height),
-                    speedText, speedSize, speedCol, new Color(0.10f, 0.05f, 0.02f, 0.92f), shadow);
+                    ? (hoverSpeed ? new Color(1f, 0.90f, 0.64f, 1f) : new Color(0.95f, 0.80f, 0.50f, 1f))
+                    : (hoverSpeed ? new Color(0.96f, 0.97f, 0.99f, 1f) : new Color(0.84f, 0.85f, 0.88f, 1f));
+                DrawText(speedRect, speedText, speedSize, speedCol, softShadow, 0f, shadowY);
 
-                // + gem
+                // + circular frosted glass button
                 bool canInc = curSpeed < settings.MaxSpeed - 0.001f;
                 bool plusHover = canInc && !m_dragging && plusRect.Contains(mouse);
                 DrawGemButton(plusRect, false, Skin("glyph_plus"), m_iconPlus, null,
                     canInc, plusHover, plusHover && pressedAny, false, false, scale);
 
-                // MAX gold plaque (lit while at max speed).
+                // Slender MAX frosted pill (warm champagne text & hairline border; softly lit when active).
                 bool atMax = curSpeed >= settings.MaxSpeed - 0.001f;
                 bool maxHovered = !m_dragging && maxRect.Contains(mouse);
                 Texture2D maxArt = Skin(atMax ? "plaque_gold_active" : (maxHovered ? "plaque_gold_hover" : "plaque_gold_normal"))
@@ -2002,24 +1989,22 @@ namespace SpeedMod
                 int plaqueSize = Mathf.RoundToInt(CapsuleLayout.PlaqueFont * scale);
                 if (maxArt != null)
                 {
-                    float k = maxHovered && pressedAny ? 0.84f : 1f;
+                    float k = maxHovered && pressedAny ? 0.86f : 1f;
                     GUI.color = new Color(k, k, k, m_alpha);
                     DrawSliced(maxRect, maxArt, "plaque_gold");
                     GUI.color = new Color(1f, 1f, 1f, m_alpha);
-                    DrawText(maxRect, "MAX", plaqueSize,
-                        atMax ? new Color(0.15f, 0.07f, 0.02f, 1f) : new Color(0.17f, 0.09f, 0.03f, 1f),
-                        new Color(1f, 0.906f, 0.66f, 0.36f), 0f, engrave);
                 }
                 else
                 {
                     GUI.color = new Color(1f, 1f, 1f, m_alpha);
                     GUI.DrawTexture(maxRect, atMax ? m_btnAmber : (maxHovered ? m_btnHover : m_btnNormal), ScaleMode.StretchToFill, true);
-                    DrawText(maxRect, "MAX", plaqueSize,
-                        atMax ? new Color(1f, 0.92f, 0.62f, 1f) : (maxHovered ? Color.white : new Color(0.90f, 0.78f, 0.52f, 1f)),
-                        new Color(0f, 0f, 0f, 0.8f), shadow);
                 }
+                Color maxCol = atMax
+                    ? new Color(1f, 0.93f, 0.72f, 1f)
+                    : (maxHovered ? new Color(0.98f, 0.88f, 0.64f, 1f) : new Color(0.88f, 0.76f, 0.52f, 1f));
+                DrawText(maxRect, "MAX", plaqueSize, maxCol, softShadow, 0f, shadowY);
 
-                // AUTO teal gem plaque (phase auto-speed).
+                // Slender AUTO frosted pill (quiet dim glass off, glowing chrono-teal on, warm amber ramp/override).
                 bool autoOn = settings.AutoSpeed;
                 bool autoOverridden = ModEntry.IsAutoManualOverride;
                 AutoSpeedPhase autoPhase = ModEntry.CurrentAutoPhase;
@@ -2027,28 +2012,27 @@ namespace SpeedMod
                 bool autoRamp = autoActive && autoPhase == AutoSpeedPhase.CombatRamp;
                 bool autoHovered = !m_dragging && autoRect.Contains(mouse);
                 string autoLabel = autoOverridden ? "AUTO*" : "AUTO";
-                // Combat ramp lights the plaque gold (tavern-gold plaque art; tinted teal as a fallback).
                 Texture2D rampArt = autoRamp ? Skin(autoHovered ? "plaque_gold_hover" : "plaque_gold_active") : null;
                 Texture2D autoArt = Skin(autoActive ? (autoHovered ? "plaque_teal_hover" : "plaque_teal_on") : "plaque_teal_off")
                     ?? Skin("plaque_teal_on");
                 if (rampArt != null)
                 {
-                    float k = autoHovered && pressedAny ? 0.84f : 1f;
+                    float k = autoHovered && pressedAny ? 0.86f : 1f;
                     GUI.color = new Color(k, k, k, m_alpha);
                     DrawSliced(autoRect, rampArt, "plaque_gold");
                 }
                 else if (autoArt != null)
                 {
-                    float k = autoHovered && pressedAny ? 0.84f : 1f;
-                    GUI.color = autoRamp ? new Color(1f * k, 0.78f * k, 0.36f * k, m_alpha) : new Color(k, k, k, m_alpha);
+                    float k = autoHovered && pressedAny ? 0.86f : 1f;
+                    GUI.color = autoRamp ? new Color(1f * k, 0.82f * k, 0.44f * k, m_alpha) : new Color(k, k, k, m_alpha);
                     DrawSliced(autoRect, autoArt, "plaque_teal");
                     if (!autoActive && autoHovered)
                     {
-                        Texture2D glow = Skin("plaque_teal_hover");
+                        Texture2D glow = Skin(autoOn && autoOverridden ? "plaque_gold_hover" : "plaque_teal_hover");
                         if (glow != null)
                         {
-                            GUI.color = new Color(1f, 1f, 1f, m_alpha * 0.30f);
-                            DrawSliced(autoRect, glow, "plaque_teal");
+                            GUI.color = new Color(1f, 1f, 1f, m_alpha * 0.22f);
+                            DrawSliced(autoRect, glow, autoOn && autoOverridden ? "plaque_gold" : "plaque_teal");
                         }
                     }
                 }
@@ -2062,44 +2046,36 @@ namespace SpeedMod
                 }
                 GUI.color = new Color(1f, 1f, 1f, m_alpha);
                 Color autoCol = autoRamp
-                    ? new Color(1f, 0.93f, 0.64f, 1f)
+                    ? new Color(1f, 0.94f, 0.74f, 1f)
                     : (autoActive
-                        ? new Color(0.97f, 1f, 0.95f, 1f)
+                        ? new Color(0.99f, 1f, 1f, 1f)
                         : (autoOn && autoOverridden
-                            ? new Color(1f, 0.80f, 0.40f, 1f)
-                            : (autoHovered ? new Color(0.96f, 0.93f, 0.86f, 1f) : new Color(0.80f, 0.76f, 0.68f, 1f))));
-                if (rampArt != null)
-                {
-                    DrawText(autoRect, autoLabel, plaqueSize, new Color(0.15f, 0.07f, 0.02f, 1f),
-                        new Color(1f, 0.906f, 0.66f, 0.36f), 0f, engrave);
-                }
-                else
-                {
-                    DrawText(autoRect, autoLabel, plaqueSize, autoCol, new Color(0.02f, 0.06f, 0.06f, 0.9f), shadow);
-                }
+                            ? new Color(0.96f, 0.78f, 0.44f, 1f)
+                            : (autoHovered ? new Color(0.92f, 0.94f, 0.97f, 1f) : new Color(0.76f, 0.78f, 0.82f, 1f))));
+                Color autoShadow = autoActive && !autoRamp ? new Color(0f, 0.08f, 0.08f, 0.42f) : softShadow;
+                DrawText(autoRect, autoLabel, plaqueSize, autoCol, autoShadow, 0f, shadowY);
 
-                // Gold vertical divider.
+                // 1px vertical hairline divider.
                 Texture2D divArt = Skin("divider_v");
                 if (divArt != null)
                 {
-                    GUI.color = new Color(1f, 1f, 1f, m_alpha);
+                    GUI.color = new Color(1f, 1f, 1f, m_alpha * 0.85f);
                     GUI.DrawTexture(divRect, divArt, ScaleMode.ScaleToFit, true);
                 }
                 else
                 {
-                    float lw = Mathf.Max(1f, Mathf.Round(scale));
-                    GUI.color = new Color(1f, 1f, 1f, m_alpha * 0.45f);
-                    GUI.DrawTexture(new Rect(Mathf.Round(divRect.center.x - lw * 0.5f), divRect.y + Mathf.Round(3f * scale), lw,
-                        divRect.height - Mathf.Round(6f * scale)), m_dividerTex);
+                    float lw = Mathf.Max(1f, Mathf.Round(scale * 0.8f));
+                    GUI.color = new Color(1f, 1f, 1f, m_alpha * 0.26f);
+                    GUI.DrawTexture(new Rect(Mathf.Round(divRect.center.x - lw * 0.5f), divRect.y, lw, divRect.height), m_dividerTex);
                 }
 
-                // Reconnect blue gem (dimmed during cooldown).
+                // Soft circular blue-tinted Reconnect button (dimmed during cooldown).
                 float cd = ModEntry.GetReconnectCooldownRemaining();
                 bool recHovered = !m_dragging && recRect.Contains(mouse);
                 DrawGemButton(recRect, true, Skin("glyph_reconnect"), m_iconReconnect, null,
                     true, recHovered && cd <= 0f, recHovered && pressedAny && cd <= 0f, false, cd > 0f, scale);
 
-                // BG helper gem (lit while the panel is open).
+                // Soft circular open-book BG button (gently highlighted while panel is open).
                 if (showBgBtn)
                 {
                     bool bgHovered = !m_dragging && bgRect.Contains(mouse);
@@ -2155,10 +2131,6 @@ namespace SpeedMod
             }
             finally
             {
-                if (swapped && skin != null)
-                {
-                    skin.font = prevFont;
-                }
                 GUI.color = prevColor;
             }
             return barRect;
@@ -2179,26 +2151,13 @@ namespace SpeedMod
             int failPct = NetworkPingTracker.FailedPercent;
             int level = CapsuleLayout.SignalLevel(ms, failPct);
 
-            Font capFont = GetCapsuleFont();
-            if (capFont != null && !FontHasAll(capFont, text))
-            {
-                capFont = null;
-            }
-
             GUI.depth = -1001;
             Color prev = GUI.color;
-            GUISkin skin = GUI.skin;
-            Font prevFont = skin != null ? skin.font : null;
-            bool swapped = false;
             TextAnchor prevAnchor = m_textStyle.alignment;
+            FontStyle prevFontStyle = m_textStyle.fontStyle;
             try
             {
-                if (skin != null && capFont != null && prevFont != capFont)
-                {
-                    skin.font = capFont;
-                    swapped = true;
-                }
-                m_textStyle.fontStyle = capFont != null ? FontStyle.Normal : FontStyle.Bold;
+                m_textStyle.fontStyle = FontStyle.Normal;
                 m_textStyle.alignment = TextAnchor.MiddleLeft;
                 int size = Mathf.RoundToInt(CapsuleLayout.PingFont * scale);
                 m_textStyle.fontSize = size;
@@ -2216,7 +2175,7 @@ namespace SpeedMod
                 }
                 else
                 {
-                    DrawThreeSlice(r, m_tooltipTex, 12f, 12f);
+                    DrawThreeSlice(r, m_tooltipTex, 14f, 14f);
                 }
 
                 Texture2D sig = Skin(level == 0 ? "signal_good" : (level == 1 ? "signal_mid" : "signal_bad"));
@@ -2233,18 +2192,15 @@ namespace SpeedMod
                 }
 
                 Color txtCol = level == 0
-                    ? new Color(0.98f, 0.91f, 0.74f, 1f)
-                    : (level == 1 ? new Color(1f, 0.80f, 0.40f, 1f) : new Color(1f, 0.56f, 0.50f, 1f));
-                DrawText(new Rect(textX, r.y - Mathf.Round(0.5f * scale), r.xMax - textX, r.height), text, size, txtCol,
-                    new Color(0.08f, 0.04f, 0.02f, 0.92f), Mathf.Max(1f, Mathf.Round(scale)));
+                    ? new Color(0.92f, 0.93f, 0.95f, 1f)
+                    : (level == 1 ? new Color(0.98f, 0.80f, 0.46f, 1f) : new Color(1f, 0.54f, 0.52f, 1f));
+                DrawText(new Rect(textX, r.y, r.xMax - textX, r.height), text, size, txtCol,
+                    new Color(0f, 0f, 0f, 0.45f), 0f, Mathf.Max(1f, Mathf.Round(scale * 0.75f)));
             }
             finally
             {
                 m_textStyle.alignment = prevAnchor;
-                if (swapped && skin != null)
-                {
-                    skin.font = prevFont;
-                }
+                m_textStyle.fontStyle = prevFontStyle;
                 GUI.color = prev;
             }
         }
@@ -2262,7 +2218,7 @@ namespace SpeedMod
             bool greyBase = dim || (state == 3 && (blue || Skin(AmberKeys[3]) == null));
             if (bg != null)
             {
-                GUI.color = greyBase ? new Color(0.55f, 0.56f, 0.60f, m_alpha) : new Color(1f, 1f, 1f, m_alpha);
+                GUI.color = greyBase ? new Color(0.60f, 0.62f, 0.66f, m_alpha * 0.70f) : new Color(1f, 1f, 1f, m_alpha);
                 GUI.DrawTexture(rect, bg, ScaleMode.StretchToFill, true);
             }
             else
@@ -2270,7 +2226,7 @@ namespace SpeedMod
                 Texture2D fb;
                 if (blue)
                 {
-                    fb = dim ? m_btnAmber : (pressed ? m_btnBlueDown : (hovered ? m_btnBlueHover : m_btnBlueNormal));
+                    fb = dim ? m_btnDisabled : (pressed ? m_btnBlueDown : (hovered ? m_btnBlueHover : m_btnBlueNormal));
                 }
                 else
                 {
@@ -2280,30 +2236,30 @@ namespace SpeedMod
                 GUI.DrawTexture(rect, fb, ScaleMode.StretchToFill, true);
             }
 
-            float off = pressed ? Mathf.Max(1f, Mathf.Round(scale)) : 0f;
+            float off = pressed ? Mathf.Max(1f, Mathf.Round(scale * 0.75f)) : 0f;
             if (glyph != null)
             {
                 float gs = Mathf.Round(rect.height * (fallbackText != null ? CapsuleLayout.BookGlyphFrac : CapsuleLayout.GlyphFrac));
                 Rect gr = new Rect(Mathf.Round(rect.x + (rect.width - gs) * 0.5f), Mathf.Round(rect.y + (rect.height - gs) * 0.5f) + off, gs, gs);
                 GUI.color = !enabled
-                    ? new Color(0.62f, 0.62f, 0.62f, m_alpha * 0.75f)
-                    : (dim ? new Color(0.72f, 0.72f, 0.76f, m_alpha * 0.70f) : new Color(1f, 1f, 1f, m_alpha));
+                    ? new Color(0.66f, 0.68f, 0.72f, m_alpha * 0.42f)
+                    : (dim ? new Color(0.72f, 0.74f, 0.78f, m_alpha * 0.55f) : new Color(1f, 1f, 1f, m_alpha));
                 GUI.DrawTexture(gr, glyph, ScaleMode.ScaleToFit, true);
             }
             else if (fallbackIcon != null)
             {
                 GUI.color = !enabled
-                    ? new Color(0.45f, 0.50f, 0.60f, m_alpha * 0.7f)
-                    : (dim ? new Color(1f, 0.93f, 0.76f, m_alpha * 0.8f) : new Color(1f, 0.90f, 0.62f, m_alpha));
-                DrawCenteredIcon(new Rect(rect.x, rect.y + off, rect.width, rect.height), fallbackIcon, Mathf.Round(rect.height * 0.46f));
+                    ? new Color(0.55f, 0.58f, 0.64f, m_alpha * 0.45f)
+                    : (dim ? new Color(0.76f, 0.78f, 0.82f, m_alpha * 0.55f) : new Color(0.92f, 0.93f, 0.96f, m_alpha));
+                DrawCenteredIcon(new Rect(rect.x, rect.y + off, rect.width, rect.height), fallbackIcon, Mathf.Round(rect.height * 0.44f));
             }
             else if (fallbackText != null)
             {
                 GUI.color = new Color(1f, 1f, 1f, m_alpha);
                 DrawText(new Rect(rect.x, rect.y + off, rect.width, rect.height), fallbackText,
                     Mathf.RoundToInt(CapsuleLayout.PlaqueFont * scale),
-                    active ? new Color(1f, 0.94f, 0.70f, 1f) : new Color(1f, 0.84f, 0.50f, 1f),
-                    new Color(0.10f, 0.04f, 0.0f, 0.9f), Mathf.Max(1f, Mathf.Round(scale)));
+                    active ? new Color(1f, 0.92f, 0.70f, 1f) : new Color(0.90f, 0.91f, 0.94f, 1f),
+                    new Color(0f, 0f, 0f, 0.45f), 0f, Mathf.Max(1f, Mathf.Round(scale * 0.75f)));
             }
         }
 
@@ -2360,6 +2316,7 @@ namespace SpeedMod
         private void DrawTooltip(Rect barRect, string text, float scale)
         {
             EnsureAssets();
+            GUI.depth = -1002;
             GUISkin skin = GUI.skin;
             Font prevFont = skin != null ? skin.font : null;
             Font cyrFont = BgOverlayDrawer.GetCyrillicFont();
@@ -2374,7 +2331,7 @@ namespace SpeedMod
                 Vector2 sz = m_tipStyle.CalcSize(new GUIContent(text));
                 Rect tipRect = ToRect(CapsuleLayout.TipRect(ToCap(barRect), sz.x, scale, Screen.width, Screen.height));
 
-                GUI.color = new Color(1f, 1f, 1f, 0.97f);
+                GUI.color = new Color(1f, 1f, 1f, 0.95f);
                 Texture2D tipArt = Skin("tooltip");
                 if (tipArt != null)
                 {
@@ -2382,12 +2339,12 @@ namespace SpeedMod
                 }
                 else
                 {
-                    DrawThreeSlice(tipRect, m_tooltipTex, 12f, 12f);
+                    DrawThreeSlice(tipRect, m_tooltipTex, 14f, 14f);
                 }
-                float so = Mathf.Max(1f, Mathf.Round(scale));
-                m_tipStyle.normal.textColor = new Color(0.05f, 0.03f, 0.01f, 0.9f);
-                GUI.Label(new Rect(tipRect.x + so, tipRect.y + so, tipRect.width, tipRect.height), text, m_tipStyle);
-                m_tipStyle.normal.textColor = new Color(0.98f, 0.92f, 0.78f, 1f);
+                float so = Mathf.Max(1f, Mathf.Round(scale * 0.75f));
+                m_tipStyle.normal.textColor = new Color(0f, 0f, 0f, 0.50f);
+                GUI.Label(new Rect(tipRect.x, tipRect.y + so, tipRect.width, tipRect.height), text, m_tipStyle);
+                m_tipStyle.normal.textColor = new Color(0.93f, 0.94f, 0.96f, 1f);
                 GUI.Label(tipRect, text, m_tipStyle);
             }
             finally
@@ -2681,82 +2638,6 @@ namespace SpeedMod
             }
         }
 
-        private Font GetCapsuleFont()
-        {
-            if (m_capFont != null)
-            {
-                return m_capFont;
-            }
-            float now = Time.realtimeSinceStartup;
-            if (m_fontSearches >= 12 || now < m_nextFontSearch)
-            {
-                return null;
-            }
-            m_fontSearches++;
-            m_nextFontSearch = now + 5f;
-            try
-            {
-                Font[] fonts = Resources.FindObjectsOfTypeAll<Font>();
-                Font best = null;
-                for (int i = 0; i < fonts.Length; i++)
-                {
-                    Font f = fonts[i];
-                    if (f == null || !f.dynamic)
-                    {
-                        continue;
-                    }
-                    string n = f.name;
-                    if (n == null || n.IndexOf("belwe", StringComparison.OrdinalIgnoreCase) < 0)
-                    {
-                        continue;
-                    }
-                    if (!f.HasCharacter('x') || !f.HasCharacter('5') || !f.HasCharacter('M'))
-                    {
-                        continue;
-                    }
-                    if (best == null || n.IndexOf("bd", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        n.IndexOf("bold", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        best = f;
-                    }
-                }
-                m_capFont = best;
-            }
-            catch (Exception)
-            {
-                m_capFont = null;
-            }
-            return m_capFont;
-        }
-
-        private bool FontHasAll(Font font, string text)
-        {
-            if (text == m_fontCheckText)
-            {
-                return m_fontCheckOk;
-            }
-            bool ok = true;
-            try
-            {
-                for (int i = 0; i < text.Length; i++)
-                {
-                    char ch = text[i];
-                    if (ch != ' ' && !font.HasCharacter(ch))
-                    {
-                        ok = false;
-                        break;
-                    }
-                }
-            }
-            catch (Exception)
-            {
-                ok = false;
-            }
-            m_fontCheckText = text;
-            m_fontCheckOk = ok;
-            return ok;
-        }
-
         private void EnsureAssets()
         {
             if (m_barTex != null && m_textStyle != null)
@@ -2764,41 +2645,42 @@ namespace SpeedMod
                 return;
             }
 
-            m_barTex = MakeRoundedRectTexture(424, 68, 30f, 3.0f,
-                new Color(0.09f, 0.075f, 0.065f, 0.95f),
-                new Color(0.90f, 0.66f, 0.23f, 0.88f));
+            // Quiet Apple frosted dark glass procedural fallbacks (used only if ui.capsule.* PNGs fail to decode).
+            m_barTex = MakeRoundedRectTexture(424, 68, 32f, 1.4f,
+                new Color(0.08f, 0.08f, 0.10f, 0.88f),
+                new Color(1f, 1f, 1f, 0.22f));
 
-            m_tooltipTex = MakeRoundedRectTexture(160, 40, 12f, 2.0f,
-                new Color(0.08f, 0.07f, 0.06f, 0.96f),
-                new Color(0.36f, 0.30f, 0.23f, 0.85f));
+            m_tooltipTex = MakeRoundedRectTexture(160, 40, 14f, 1.2f,
+                new Color(0.08f, 0.08f, 0.10f, 0.92f),
+                new Color(1f, 1f, 1f, 0.18f));
 
-            m_btnNormal = MakeRoundedRectTexture(64, 52, 14f, 2.0f,
-                new Color(0.15f, 0.13f, 0.11f, 1f),
-                new Color(0.28f, 0.24f, 0.19f, 0.90f));
-            m_btnHover = MakeRoundedRectTexture(64, 52, 14f, 2.0f,
-                new Color(0.21f, 0.18f, 0.14f, 1f),
-                new Color(0.90f, 0.66f, 0.23f, 0.95f));
-            m_btnDown = MakeRoundedRectTexture(64, 52, 14f, 2.0f,
-                new Color(0.11f, 0.095f, 0.08f, 1f),
-                new Color(0.84f, 0.60f, 0.20f, 0.90f));
-            m_btnDisabled = MakeRoundedRectTexture(64, 52, 14f, 2.0f,
-                new Color(0.10f, 0.09f, 0.08f, 0.7f),
-                new Color(0.19f, 0.16f, 0.13f, 0.5f));
+            m_btnNormal = MakeRoundedRectTexture(64, 64, 30f, 1.3f,
+                new Color(0.14f, 0.14f, 0.16f, 0.72f),
+                new Color(1f, 1f, 1f, 0.22f));
+            m_btnHover = MakeRoundedRectTexture(64, 64, 30f, 1.5f,
+                new Color(0.20f, 0.19f, 0.18f, 0.82f),
+                new Color(0.92f, 0.78f, 0.54f, 0.72f));
+            m_btnDown = MakeRoundedRectTexture(64, 64, 30f, 1.3f,
+                new Color(0.09f, 0.09f, 0.11f, 0.86f),
+                new Color(1f, 1f, 1f, 0.28f));
+            m_btnDisabled = MakeRoundedRectTexture(64, 64, 30f, 1.2f,
+                new Color(0.10f, 0.10f, 0.12f, 0.48f),
+                new Color(1f, 1f, 1f, 0.12f));
 
-            m_btnBlueNormal = MakeRoundedRectTexture(72, 52, 14f, 2.0f,
-                new Color(0.11f, 0.56f, 0.53f, 1f),
-                new Color(0.20f, 0.78f, 0.74f, 0.92f));
-            m_btnBlueHover = MakeRoundedRectTexture(72, 52, 14f, 2.0f,
-                new Color(0.15f, 0.68f, 0.64f, 1f),
-                new Color(0.94f, 0.74f, 0.36f, 0.95f));
-            m_btnBlueDown = MakeRoundedRectTexture(72, 52, 14f, 2.0f,
-                new Color(0.08f, 0.44f, 0.41f, 1f),
-                new Color(0.17f, 0.68f, 0.65f, 0.90f));
-            m_btnAmber = MakeRoundedRectTexture(72, 52, 14f, 2.0f,
-                new Color(0.42f, 0.30f, 0.12f, 0.96f),
-                new Color(0.90f, 0.66f, 0.23f, 0.92f));
+            m_btnBlueNormal = MakeRoundedRectTexture(72, 52, 24f, 1.4f,
+                new Color(0.14f, 0.58f, 0.54f, 0.84f),
+                new Color(0.32f, 0.88f, 0.82f, 0.82f));
+            m_btnBlueHover = MakeRoundedRectTexture(72, 52, 24f, 1.5f,
+                new Color(0.18f, 0.68f, 0.64f, 0.90f),
+                new Color(0.48f, 0.95f, 0.90f, 0.92f));
+            m_btnBlueDown = MakeRoundedRectTexture(72, 52, 24f, 1.4f,
+                new Color(0.10f, 0.46f, 0.43f, 0.88f),
+                new Color(0.26f, 0.76f, 0.72f, 0.80f));
+            m_btnAmber = MakeRoundedRectTexture(72, 52, 24f, 1.4f,
+                new Color(0.34f, 0.27f, 0.15f, 0.86f),
+                new Color(0.88f, 0.74f, 0.46f, 0.78f));
 
-            m_dividerTex = MakeSolidTexture(new Color(0.45f, 0.37f, 0.26f, 0.60f));
+            m_dividerTex = MakeSolidTexture(new Color(1f, 1f, 1f, 0.24f));
             m_iconMinus = MakeMinusIcon(48);
             m_iconPlus = MakePlusIcon(48);
             m_iconReconnect = MakeReconnectIcon(48);
@@ -2878,8 +2760,8 @@ namespace SpeedMod
 
             Color32[] pixels = new Color32[size * size];
             float c = size * 0.5f;
-            float halfLen = size * 0.28f;
-            float halfThick = size * 0.065f;
+            float halfLen = size * 0.26f;
+            float halfThick = size * 0.042f;
 
             for (int y = 0; y < size; y++)
             {
@@ -2904,8 +2786,8 @@ namespace SpeedMod
 
             Color32[] pixels = new Color32[size * size];
             float c = size * 0.5f;
-            float halfLen = size * 0.28f;
-            float halfThick = size * 0.065f;
+            float halfLen = size * 0.26f;
+            float halfThick = size * 0.042f;
 
             for (int y = 0; y < size; y++)
             {
@@ -2934,8 +2816,8 @@ namespace SpeedMod
 
             Color32[] pixels = new Color32[size * size];
             float c = size * 0.5f;
-            float r = size * 0.30f;
-            float stroke = size * 0.068f;
+            float r = size * 0.29f;
+            float stroke = size * 0.045f;
 
             // Clockwise circular arrow ending at ~42 deg (top-right).
             const float deg2Rad = (float)(Math.PI / 180.0);
@@ -2984,9 +2866,9 @@ namespace SpeedMod
             tex.wrapMode = TextureWrapMode.Clamp;
 
             Color32[] pixels = new Color32[w * h];
-            float[] xs = new float[] { w * 0.34f, w * 0.66f };
+            float[] xs = new float[] { w * 0.35f, w * 0.65f };
             float[] ys = new float[] { h * 0.28f, h * 0.50f, h * 0.72f };
-            float rad = w * 0.105f;
+            float rad = w * 0.085f;
 
             for (int y = 0; y < h; y++)
             {
