@@ -1,0 +1,111 @@
+name: Update BG Database Mirror
+
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-bg-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch previous bg-data cache (if exists)
+        shell: pwsh
+        run: |
+          $prevDir = Join-Path $env:RUNNER_TEMP 'prev_bg_data'
+          New-Item -ItemType Directory -Force $prevDir | Out-Null
+          $ErrorActionPreference = 'Continue'
+          git fetch --depth=1 origin bg-data 2>$null
+          $fetchExit = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          if ($fetchExit -eq 0) {
+            $wt = Join-Path $env:RUNNER_TEMP 'prev_bg_wt'
+            git worktree add --detach $wt origin/bg-data
+            foreach ($f in @('bgdata_ru.json.gz', 'bgdata_en.json.gz')) {
+              $src = Join-Path $wt $f
+              if (Test-Path $src) {
+                Copy-Item $src (Join-Path $prevDir $f) -Force
+              }
+            }
+            git worktree remove --force $wt
+            Write-Host "Loaded previous bg-data cache into $prevDir"
+          } else {
+            Write-Host 'No existing bg-data branch yet; building fresh.'
+          }
+
+      - name: Compile and run BgMirrorBuilder
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path $csc)) {
+            $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
+          }
+          if (-not (Test-Path $csc)) {
+            throw 'csc.exe (.NET 4.x) not found.'
+          }
+
+          $builder = Join-Path $env:RUNNER_TEMP 'BgMirrorBuilder.exe'
+          & $csc /nologo /target:exe /optimize+ "/out:$builder" `
+            /r:System.dll /r:System.Core.dll `
+            tools\BgMirrorBuilder.cs `
+            src\Common\BgDataCore.cs `
+            src\Common\Localization.cs `
+            src\Common\EmbeddedAssets.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to compile BgMirrorBuilder.exe' }
+
+          $outDir = Join-Path $env:RUNNER_TEMP 'bg_data_out'
+          $prevDir = Join-Path $env:RUNNER_TEMP 'prev_bg_data'
+          & $builder $outDir $prevDir
+          if ($LASTEXITCODE -ne 0) { throw "BgMirrorBuilder.exe failed with exit code $LASTEXITCODE" }
+
+          Get-ChildItem $outDir -File | Format-Table Name, Length -AutoSize
+          Get-Content (Join-Path $outDir 'meta.json')
+
+      - name: Publish single-commit orphan branch bg-data
+        shell: pwsh
+        run: |
+          $outDir = Join-Path $env:RUNNER_TEMP 'bg_data_out'
+          foreach ($f in @('bgdata_ru.json.gz', 'bgdata_en.json.gz', 'meta.json')) {
+            $p = Join-Path $outDir $f
+            if (-not (Test-Path $p)) { throw "Missing expected artifact: $p" }
+          }
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout --orphan bg-data
+          git rm -rf --ignore-unmatch . | Out-Null
+          Get-ChildItem -Force | Where-Object { $_.Name -ne '.git' } | Remove-Item -Recurse -Force
+
+          Copy-Item (Join-Path $outDir 'bgdata_ru.json.gz') . -Force
+          Copy-Item (Join-Path $outDir 'bgdata_en.json.gz') . -Force
+          Copy-Item (Join-Path $outDir 'meta.json') . -Force
+
+          git add bgdata_ru.json.gz bgdata_en.json.gz meta.json
+          $utc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm UTC')
+          git commit -m "chore(bg-data): update BG database mirror ($utc)"
+          if ($LASTEXITCODE -ne 0) { throw 'git commit failed' }
+          git push -f origin bg-data
+          if ($LASTEXITCODE -ne 0) { throw 'git push failed' }
+
+      - name: Purge jsDelivr CDN cache (best-effort)
+        shell: pwsh
+        run: |
+          foreach ($lang in @('ru', 'en')) {
+            $url = "https://purge.jsdelivr.net/gh/NiceClown/HearthstoneSpeedMod@bg-data/bgdata_${lang}.json.gz"
+            try {
+              $resp = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 15
+              Write-Host "Purged $url -> HTTP $($resp.StatusCode)"
+            } catch {
+              Write-Host "jsDelivr purge warning ($lang): $($_.Exception.Message)"
+            }
+          }

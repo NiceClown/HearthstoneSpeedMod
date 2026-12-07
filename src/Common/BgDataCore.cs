@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -11,6 +12,21 @@ using System.Threading;
 
 namespace SpeedModCore
 {
+    /// <summary>
+    /// Result of an install/uninstall/update operation.
+    /// </summary>
+    public sealed class OpResult
+    {
+        public bool Success;
+        public string Message;
+
+        public OpResult(bool success, string message)
+        {
+            Success = success;
+            Message = message;
+        }
+    }
+
     public sealed class BgTribeImpact
     {
         public int Tribe;
@@ -139,6 +155,13 @@ namespace SpeedModCore
     /// </summary>
     public static class BgDataCore
     {
+        public const string BgDataFileName = "SpeedMod.bgdata.json";
+        public const string BgHistoryFileName = "SpeedMod.bghistory.json";
+        public const string MirrorUrlRawTemplate = "https://raw.githubusercontent.com/NiceClown/HearthstoneSpeedMod/bg-data/bgdata_{0}.json.gz";
+        public const string MirrorUrlJsDelivrTemplate = "https://cdn.jsdelivr.net/gh/NiceClown/HearthstoneSpeedMod@bg-data/bgdata_{0}.json.gz";
+
+        private const int MirrorTimeoutMs = 10000;
+        private const string DefaultUserAgent = "SpeedModLauncher/2.5.1";
         private const string UrlCardsTemplate = "https://api.hearthstonejson.com/v1/latest/{0}/cards.json";
         private const string UrlFirestoneHero50 = "https://static.zerotoheroes.com/api/bgs/hero-stats/mmr-50/last-patch/overview-from-hourly.gz.json";
         private const string UrlFirestoneHero100 = "https://static.zerotoheroes.com/api/bgs/hero-stats/mmr-100/last-patch/overview-from-hourly.gz.json";
@@ -182,14 +205,52 @@ namespace SpeedModCore
             return s == "ru" || s == "ruru" || s == "ru-ru" || s == "ru_ru" || s == "russian";
         }
 
+        public static string CacheDirectoryOverride;
+
+        private static string ManagedDirFor(string gamePath)
+        {
+            return Path.Combine(Path.Combine(gamePath, "Hearthstone_Data"), "Managed");
+        }
+
+        private static string BgDataPathFor(string gamePath)
+        {
+            return Path.Combine(ManagedDirFor(gamePath), BgDataFileName);
+        }
+
+        private static string BgHistoryPathFor(string gamePath)
+        {
+            return Path.Combine(ManagedDirFor(gamePath), BgHistoryFileName);
+        }
+
+        private static bool LooksLikeHearthstone(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return false;
+            }
+            try
+            {
+                return File.Exists(Path.Combine(ManagedDirFor(path), "Assembly-CSharp.dll"));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static string GetCacheBgDataPath()
         {
+            if (!string.IsNullOrEmpty(CacheDirectoryOverride))
+            {
+                return Path.Combine(CacheDirectoryOverride, BgDataFileName);
+            }
+
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrEmpty(local))
             {
                 local = Path.GetTempPath();
             }
-            return Path.Combine(Path.Combine(Path.Combine(local, "SpeedMod"), "bg_cache"), InstallerCore.BgDataFileName);
+            return Path.Combine(Path.Combine(Path.Combine(local, "SpeedMod"), "bg_cache"), BgDataFileName);
         }
 
         public static bool IsDatabaseStale(string gamePath, int maxAgeHours)
@@ -199,7 +260,7 @@ namespace SpeedModCore
                 string path = null;
                 if (!string.IsNullOrEmpty(gamePath))
                 {
-                    string candidate = InstallerCore.BgDataPathFor(gamePath);
+                    string candidate = BgDataPathFor(gamePath);
                     if (File.Exists(candidate))
                     {
                         path = candidate;
@@ -234,7 +295,76 @@ namespace SpeedModCore
             }
         }
 
+        public static bool TrySeedFromEmbedded(string gamePath, string lang)
+        {
+            try
+            {
+                string langCode = ResolveSeedLangCode(lang);
+                string resourceName = (langCode == "ru")
+                    ? EmbeddedAssets.BgSeedRuResource
+                    : EmbeddedAssets.BgSeedEnResource;
+
+                string json;
+                using (Stream stream = EmbeddedAssets.Open(resourceName))
+                {
+                    if (stream == null)
+                    {
+                        return false;
+                    }
+                    using (GZipStream gz = new GZipStream(stream, CompressionMode.Decompress))
+                    using (StreamReader sr = new StreamReader(gz, Encoding.UTF8))
+                    {
+                        json = sr.ReadToEnd();
+                    }
+                }
+
+                if (string.IsNullOrEmpty(json))
+                {
+                    return false;
+                }
+
+                BgDatabase db = ParseDatabaseJson(json);
+                if (!IsValidDatabase(db, langCode))
+                {
+                    return false;
+                }
+
+                bool wroteTarget = false;
+                if (!string.IsNullOrEmpty(gamePath))
+                {
+                    WriteAtomicText(BgDataPathFor(gamePath), json);
+                    wroteTarget = true;
+                }
+
+                string cachePath = GetCacheBgDataPath();
+                if (!wroteTarget || !File.Exists(cachePath) || new FileInfo(cachePath).Length < 2048)
+                {
+                    WriteAtomicText(cachePath, json);
+                }
+
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static bool EnsureOfflineSeed(string gamePath, string lang)
+        {
+            if (HasValidDatabaseOnDisk(gamePath))
+            {
+                return true;
+            }
+            return TrySeedFromEmbedded(gamePath, lang);
+        }
+
         public static OpResult UpdateDatabase(string gamePath, Action<string> log, Action<int> progress)
+        {
+            return UpdateDatabase(gamePath, log, progress, false);
+        }
+
+        public static OpResult UpdateDatabase(string gamePath, Action<string> log, Action<int> progress, bool bypassMirrors)
         {
             Action<string> write = log ?? delegate { };
             Action<int> report = progress ?? delegate { };
@@ -243,11 +373,52 @@ namespace SpeedModCore
             report(5);
 
             string locale = Loc.HearthstoneJsonLocale;
+            string langCode = IsRussianLocale(locale) ? "ru" : "en";
+
+            if (!bypassMirrors)
+            {
+                string[] mirrorUrls = new string[]
+                {
+                    string.Format(CultureInfo.InvariantCulture, MirrorUrlRawTemplate, langCode),
+                    string.Format(CultureInfo.InvariantCulture, MirrorUrlJsDelivrTemplate, langCode)
+                };
+                string[] mirrorNames = new string[]
+                {
+                    "GitHub Raw",
+                    "jsDelivr CDN"
+                };
+
+                for (int m = 0; m < mirrorUrls.Length; m++)
+                {
+                    report(m == 0 ? 10 : 18);
+                    write(Loc.T("Загрузка базы БГ с зеркала (", "Downloading BG database from mirror (") + mirrorNames[m] + ", " + langCode + ")...");
+                    BgDatabase mirrorDb;
+                    string mirrorJson;
+                    if (TryFetchFromMirror(mirrorUrls[m], mirrorNames[m], langCode, gamePath, write, out mirrorDb, out mirrorJson))
+                    {
+                        report(88);
+                        SaveSerializedDatabase(gamePath, mirrorJson, write);
+                        write(Loc.T("База БГ загружена с зеркала: ", "BG database downloaded from mirror: ") + mirrorNames[m]);
+                        report(100);
+                        string mirrorSummary = FormatUpdateSummary(mirrorDb) + " [" + mirrorNames[m] + "]";
+                        write(mirrorSummary);
+                        return new OpResult(true, mirrorSummary);
+                    }
+                }
+
+                write(Loc.T("Зеркала недоступны — переход к прямой загрузке из источников...", "Mirrors unavailable — falling back to direct upstream fetch..."));
+            }
+
             string cardsUrl = string.Format(CultureInfo.InvariantCulture, UrlCardsTemplate, locale);
             write(Loc.T("Загрузка базы карт Hearthstone (" + locale + ")...", "Downloading Hearthstone card database (" + locale + ")..."));
             string cardsJson = TryHttpGet(cardsUrl, 35000, write, "HearthstoneJSON");
             if (string.IsNullOrEmpty(cardsJson))
             {
+                OpResult seedFallback = TryOfflineSeedFallback(gamePath, langCode, bypassMirrors, write, report);
+                if (seedFallback != null)
+                {
+                    return seedFallback;
+                }
                 return new OpResult(false, Loc.T("Не удалось загрузить базу карт HearthstoneJSON.", "Failed to download HearthstoneJSON card database."));
             }
 
@@ -256,6 +427,11 @@ namespace SpeedModCore
             List<object> rawCards = MiniJson.Parse(cardsJson) as List<object>;
             if (rawCards == null || rawCards.Count == 0)
             {
+                OpResult seedFallback = TryOfflineSeedFallback(gamePath, langCode, bypassMirrors, write, report);
+                if (seedFallback != null)
+                {
+                    return seedFallback;
+                }
                 return new OpResult(false, Loc.T("HearthstoneJSON вернул пустой список карт.", "HearthstoneJSON returned an empty card list."));
             }
 
@@ -263,7 +439,10 @@ namespace SpeedModCore
             db.UpdatedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
             db.Locale = locale;
             db.SeasonLabel = Loc.T("Искажённая Империя (S15)", "Warped Empire (S15)");
-            db.TranslationCache = LoadExistingTranslationCache(gamePath);
+            if (IsRussianLocale(locale))
+            {
+                db.TranslationCache = LoadExistingTranslationCache(gamePath);
+            }
 
             Dictionary<int, Dictionary<string, object>> cardByDbf = new Dictionary<int, Dictionary<string, object>>();
             Dictionary<string, Dictionary<string, object>> cardById = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
@@ -597,12 +776,31 @@ namespace SpeedModCore
 
             report(96);
             string serialized = SerializeDatabase(db);
+            SaveSerializedDatabase(gamePath, serialized, write);
+
+            report(100);
+            string summary = FormatUpdateSummary(db);
+            write(summary);
+            return new OpResult(true, summary);
+        }
+
+        private static string FormatUpdateSummary(BgDatabase db)
+        {
+            return string.Format(CultureInfo.InvariantCulture,
+                Loc.T(
+                    "Обновлено: {0} компов · {1} хрономальных карт · {2} уник./S15 · {3} героев.",
+                    "Updated: {0} comps · {1} Timewarped · {2} unique/S15 · {3} heroes."),
+                db.Comps.Count, db.Timewarped.Count, db.UniqueCards.Count, db.Heroes.Count);
+        }
+
+        private static void SaveSerializedDatabase(string gamePath, string serialized, Action<string> write)
+        {
             string cachePath = GetCacheBgDataPath();
             WriteAtomicText(cachePath, serialized);
 
-            if (!string.IsNullOrEmpty(gamePath) && InstallerCore.LooksLikeHearthstone(gamePath))
+            if (!string.IsNullOrEmpty(gamePath) && LooksLikeHearthstone(gamePath))
             {
-                string gameBgPath = InstallerCore.BgDataPathFor(gamePath);
+                string gameBgPath = BgDataPathFor(gamePath);
                 WriteAtomicText(gameBgPath, serialized);
                 write(Loc.T("База БГ сохранена: ", "BG database saved: ") + gameBgPath);
             }
@@ -610,15 +808,177 @@ namespace SpeedModCore
             {
                 write(Loc.T("База БГ сохранена в кэш: ", "BG database saved to cache: ") + cachePath);
             }
+        }
 
-            report(100);
-            string summary = string.Format(CultureInfo.InvariantCulture,
-                Loc.T(
-                    "Обновлено: {0} компов · {1} хрономальных карт · {2} уник./S15 · {3} героев.",
-                    "Updated: {0} comps · {1} Timewarped · {2} unique/S15 · {3} heroes."),
-                db.Comps.Count, db.Timewarped.Count, db.UniqueCards.Count, db.Heroes.Count);
-            write(summary);
-            return new OpResult(true, summary);
+        private static string ResolveSeedLangCode(string lang)
+        {
+            if (string.IsNullOrEmpty(lang) || string.Equals(lang.Trim(), "auto", StringComparison.OrdinalIgnoreCase))
+            {
+                return Loc.ResolvedCode;
+            }
+            return IsRussianLocale(lang) ? "ru" : "en";
+        }
+
+        private static bool IsMatchingLanguage(string dbLocale, string expectedLangCode)
+        {
+            if (string.Equals(expectedLangCode, "ru", StringComparison.OrdinalIgnoreCase))
+            {
+                return IsRussianLocale(dbLocale);
+            }
+            return !string.IsNullOrEmpty(dbLocale) && !IsRussianLocale(dbLocale);
+        }
+
+        private static bool IsValidDatabase(BgDatabase db, string expectedLangCode)
+        {
+            return db != null &&
+                   db.Heroes.Count >= 50 &&
+                   db.Comps.Count >= 3 &&
+                   IsMatchingLanguage(db.Locale, expectedLangCode);
+        }
+
+        private static bool HasValidDatabaseOnDisk(string gamePath)
+        {
+            try
+            {
+                string path = null;
+                if (!string.IsNullOrEmpty(gamePath))
+                {
+                    string candidate = BgDataPathFor(gamePath);
+                    if (File.Exists(candidate))
+                    {
+                        path = candidate;
+                    }
+                }
+                if (path == null)
+                {
+                    string cached = GetCacheBgDataPath();
+                    if (File.Exists(cached))
+                    {
+                        path = cached;
+                    }
+                }
+                if (path == null || new FileInfo(path).Length < 2048)
+                {
+                    return false;
+                }
+                string content = File.ReadAllText(path, Encoding.UTF8);
+                return content.IndexOf("\"Timewarped\"", StringComparison.Ordinal) >= 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static OpResult TryOfflineSeedFallback(string gamePath, string langCode, bool bypassMirrors, Action<string> write, Action<int> report)
+        {
+            if (bypassMirrors || HasValidDatabaseOnDisk(gamePath))
+            {
+                return null;
+            }
+
+            if (TrySeedFromEmbedded(gamePath, langCode))
+            {
+                BgDatabase seeded = LoadDatabase(gamePath);
+                string msg = Loc.T(
+                    "Сеть недоступна — распакована встроенная офлайн-база БГ.",
+                    "Network unavailable — unpacked embedded offline BG database.");
+                if (seeded != null)
+                {
+                    msg = FormatUpdateSummary(seeded) + Loc.T(" [офлайн-копия]", " [offline seed]");
+                }
+                write(msg);
+                report(100);
+                return new OpResult(true, msg);
+            }
+
+            return null;
+        }
+
+        private static bool TryFetchFromMirror(
+            string url,
+            string label,
+            string expectedLangCode,
+            string gamePath,
+            Action<string> write,
+            out BgDatabase db,
+            out string json)
+        {
+            db = null;
+            json = null;
+
+            byte[] raw = TryHttpGetBytes(url, MirrorTimeoutMs, write, label);
+            if (raw == null || raw.Length < 64)
+            {
+                return false;
+            }
+
+            try
+            {
+                string decompressed = DecompressGzipToUtf8(raw);
+                if (string.IsNullOrEmpty(decompressed))
+                {
+                    return false;
+                }
+
+                BgDatabase parsed = ParseDatabaseJson(decompressed);
+                if (!IsValidDatabase(parsed, expectedLangCode))
+                {
+                    write(Loc.T("Предупреждение (", "Warning (") + label + Loc.T("): неполная или несовместимая база БГ.", "): invalid or mismatched BG database."));
+                    return false;
+                }
+
+                string finalJson = decompressed;
+                if (IsRussianLocale(parsed.Locale))
+                {
+                    Dictionary<string, string> localCache = LoadExistingTranslationCache(gamePath);
+                    if (localCache.Count > 0)
+                    {
+                        bool addedLocal = false;
+                        foreach (KeyValuePair<string, string> kv in localCache)
+                        {
+                            if (!parsed.TranslationCache.ContainsKey(kv.Key))
+                            {
+                                parsed.TranslationCache[kv.Key] = kv.Value;
+                                addedLocal = true;
+                            }
+                        }
+                        if (addedLocal)
+                        {
+                            finalJson = SerializeDatabase(parsed);
+                        }
+                    }
+                }
+
+                db = parsed;
+                json = finalJson;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                write(Loc.T("Предупреждение (", "Warning (") + label + "): " + ex.Message);
+                return false;
+            }
+        }
+
+        private static string DecompressGzipToUtf8(byte[] data)
+        {
+            if (data == null || data.Length == 0)
+            {
+                return null;
+            }
+
+            if (data.Length >= 2 && data[0] == 0x1F && data[1] == 0x8B)
+            {
+                using (MemoryStream ms = new MemoryStream(data))
+                using (GZipStream gz = new GZipStream(ms, CompressionMode.Decompress))
+                using (StreamReader sr = new StreamReader(gz, Encoding.UTF8))
+                {
+                    return sr.ReadToEnd();
+                }
+            }
+
+            return Encoding.UTF8.GetString(data);
         }
 
         public static BgDatabase LoadDatabase(string gamePath)
@@ -626,7 +986,7 @@ namespace SpeedModCore
             string path = null;
             if (!string.IsNullOrEmpty(gamePath))
             {
-                string p = InstallerCore.BgDataPathFor(gamePath);
+                string p = BgDataPathFor(gamePath);
                 if (File.Exists(p))
                 {
                     path = p;
@@ -657,7 +1017,24 @@ namespace SpeedModCore
 
             try
             {
-                Dictionary<string, object> root = MiniJson.Parse(File.ReadAllText(path, Encoding.UTF8)) as Dictionary<string, object>;
+                return ParseDatabaseJson(File.ReadAllText(path, Encoding.UTF8));
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static BgDatabase ParseDatabaseJson(string json)
+        {
+            if (string.IsNullOrEmpty(json))
+            {
+                return null;
+            }
+
+            try
+            {
+                Dictionary<string, object> root = MiniJson.Parse(json) as Dictionary<string, object>;
                 if (root == null)
                 {
                     return null;
@@ -844,7 +1221,7 @@ namespace SpeedModCore
                 return hist;
             }
 
-            string path = InstallerCore.BgHistoryPathFor(gamePath);
+            string path = BgHistoryPathFor(gamePath);
             if (!File.Exists(path))
             {
                 return hist;
@@ -1159,7 +1536,7 @@ namespace SpeedModCore
                 req.Method = "GET";
                 req.Timeout = timeoutMs;
                 req.ReadWriteTimeout = timeoutMs;
-                req.UserAgent = "SpeedModLauncher/" + InstallerCore.AppVersion;
+                req.UserAgent = DefaultUserAgent;
                 req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
 
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
@@ -2349,7 +2726,7 @@ namespace SpeedModCore
 
             if (!string.IsNullOrEmpty(gamePath))
             {
-                string gameBgPath = InstallerCore.BgDataPathFor(gamePath);
+                string gameBgPath = BgDataPathFor(gamePath);
                 if (!string.Equals(gameBgPath, cachePath, StringComparison.OrdinalIgnoreCase))
                 {
                     MergeTranslationCacheFromFile(gameBgPath, merged);
@@ -2611,6 +2988,37 @@ namespace SpeedModCore
             }
         }
 
+        private static byte[] TryHttpGetBytes(string url, int timeoutMs, Action<string> log, string label)
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "GET";
+                req.Timeout = timeoutMs;
+                req.ReadWriteTimeout = timeoutMs;
+                req.UserAgent = DefaultUserAgent;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (Stream s = resp.GetResponseStream())
+                using (MemoryStream ms = new MemoryStream())
+                {
+                    if (s == null)
+                    {
+                        return null;
+                    }
+                    s.CopyTo(ms);
+                    return ms.ToArray();
+                }
+            }
+            catch (Exception ex)
+            {
+                if (log != null && !string.IsNullOrEmpty(label))
+                {
+                    log(Loc.T("Предупреждение (", "Warning (") + label + "): " + ex.Message);
+                }
+                return null;
+            }
+        }
+
         private static string TryHttpGet(string url, int timeoutMs, Action<string> log, string label)
         {
             try
@@ -2619,7 +3027,7 @@ namespace SpeedModCore
                 req.Method = "GET";
                 req.Timeout = timeoutMs;
                 req.ReadWriteTimeout = timeoutMs;
-                req.UserAgent = "SpeedModLauncher/" + InstallerCore.AppVersion;
+                req.UserAgent = DefaultUserAgent;
                 req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 using (Stream s = resp.GetResponseStream())

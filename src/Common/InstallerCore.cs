@@ -12,21 +12,6 @@ using Mono.Cecil.Cil;
 namespace SpeedModCore
 {
     /// <summary>
-    /// Result of an install/uninstall operation.
-    /// </summary>
-    public sealed class OpResult
-    {
-        public bool Success;
-        public string Message;
-
-        public OpResult(bool success, string message)
-        {
-            Success = success;
-            Message = message;
-        }
-    }
-
-    /// <summary>
     /// Everything the UI needs to know about the current installation.
     /// </summary>
     public sealed class InstallStatus
@@ -355,7 +340,7 @@ namespace SpeedModCore
     /// </summary>
     public static class InstallerCore
     {
-        public const string AppVersion = "2.5.0";
+        public const string AppVersion = "2.5.1";
         public const string ModAssemblyFile = "SpeedMod.dll";
         public const string ModEntryTypeName = "SpeedMod.ModEntry";
         public const string ModTickMethodName = "Tick";
@@ -624,7 +609,7 @@ namespace SpeedModCore
                 {
                     write("Assembly-CSharp.dll already calls SpeedMod.ModEntry.Tick(); updating runtime only...");
                     File.Copy(sourceSpeedDll, runtimePath, true);
-                    EnsureOrMigrateConfig(managed, configPath, write);
+                    EnsureOrMigrateConfig(gamePath, managed, configPath, write);
                     write("Done. SpeedMod.dll updated.");
                     return new OpResult(true, "SpeedMod.dll updated.");
                 }
@@ -649,7 +634,7 @@ namespace SpeedModCore
             write("Installing runtime: " + runtimePath);
             File.Copy(sourceSpeedDll, runtimePath, true);
 
-            EnsureOrMigrateConfig(managed, configPath, write);
+            EnsureOrMigrateConfig(gamePath, managed, configPath, write);
 
             write("Patching Assembly-CSharp.dll ...");
             string tempPath = assemblyPath + ".speedmod.tmp";
@@ -939,7 +924,7 @@ namespace SpeedModCore
 
         // ---------------------------------------------------------------- internals
 
-        private static void EnsureOrMigrateConfig(string managed, string configPath, Action<string> write)
+        private static void EnsureOrMigrateConfig(string gamePath, string managed, string configPath, Action<string> write)
         {
             if (!File.Exists(configPath))
             {
@@ -963,6 +948,28 @@ namespace SpeedModCore
                     {
                         File.Copy(cachedBg, targetBg, true);
                         write("Copied cached BG database: " + targetBg);
+                    }
+                }
+
+                if (!File.Exists(targetBg) || new FileInfo(targetBg).Length < 2048)
+                {
+                    string seedLang = Loc.ResolvedCode;
+                    try
+                    {
+                        SpeedConfig cfg = SpeedConfig.Load(configPath);
+                        string norm = Loc.Normalize(cfg.Language);
+                        if (norm == "ru" || norm == "en")
+                        {
+                            seedLang = norm;
+                        }
+                    }
+                    catch
+                    {
+                    }
+
+                    if (BgDataCore.TrySeedFromEmbedded(gamePath, seedLang))
+                    {
+                        write("Seeded offline BG database (" + seedLang + "): " + targetBg);
                     }
                 }
             }

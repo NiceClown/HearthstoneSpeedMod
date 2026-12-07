@@ -17,6 +17,8 @@ namespace SpeedModCore
         public const string RuntimeResource = "SpeedMod.dll";
         public const string CecilResource = "Mono.Cecil.dll";
         public const string IconResource = "app.ico";
+        public const string BgSeedRuResource = "bgdata_ru.json.gz";
+        public const string BgSeedEnResource = "bgdata_en.json.gz";
 
         /// <summary>
         /// Prefix of the launcher skin images (src/Assets/ui/launcher/*), embedded by build.ps1
