@@ -83,6 +83,8 @@ $assets = Join-Path $root 'src\Common\EmbeddedAssets.cs'
 $darkControls = Join-Path $root 'src\Launcher\DarkControls.cs'
 $bgBrowser = Join-Path $root 'src\Launcher\BgBrowserForm.cs'
 $icon = Join-Path $root 'src\Assets\app.ico'
+$bgSeedRu = Join-Path $root 'src\Assets\bgdata_ru.json.gz'
+$bgSeedEn = Join-Path $root 'src\Assets\bgdata_en.json.gz'
 
 if (-not (Test-Path $icon)) {
     Write-Host 'Icon missing, generating it ...'
@@ -90,7 +92,7 @@ if (-not (Test-Path $icon)) {
     if ($LASTEXITCODE -ne 0) { throw 'Icon generation failed.' }
 }
 
-foreach ($file in @($unityCore, $unityInput, $unityJson, $unityImgui, $unityText, $cecil, $core, $loc, $updater, $bgDataCore, $casc, $assets, $darkControls, $bgBrowser, $icon)) {
+foreach ($file in @($unityCore, $unityInput, $unityJson, $unityImgui, $unityText, $cecil, $core, $loc, $updater, $bgDataCore, $casc, $assets, $darkControls, $bgBrowser, $icon, $bgSeedRu, $bgSeedEn)) {
     if (-not (Test-Path $file)) { throw "Missing build dependency: $file" }
 }
 
@@ -181,11 +183,14 @@ Invoke-Csc -What 'SpeedModPatcher.exe' -Arguments @(
     '/nologo', '/target:exe', '/optimize+',
     "/out:$dist\SpeedModPatcher.exe",
     '/r:System.dll', '/r:System.Core.dll', "/r:$cecil",
+    "/resource:$bgSeedRu,bgdata_ru.json.gz",
+    "/resource:$bgSeedEn,bgdata_en.json.gz",
     $core,
     $loc,
     $updater,
     $bgDataCore,
     $casc,
+    $assets,
     (Join-Path $root 'src\Patcher\Patcher.cs')
 )
 
@@ -202,6 +207,8 @@ Invoke-Csc -What 'SpeedModLauncher.exe' -Arguments (@(
     "/resource:$icon,app.ico",
     "/resource:$dist\SpeedMod.dll,SpeedMod.dll",
     "/resource:$cecil,Mono.Cecil.dll",
+    "/resource:$bgSeedRu,bgdata_ru.json.gz",
+    "/resource:$bgSeedEn,bgdata_en.json.gz",
     $core,
     $loc,
     $updater,
