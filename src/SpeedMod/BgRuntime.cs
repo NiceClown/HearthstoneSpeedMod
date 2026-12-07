@@ -273,6 +273,28 @@ namespace SpeedMod
             return "#" + dbfId.ToString(CultureInfo.InvariantCulture);
         }
 
+        public static string ResolveCardId(int dbfId)
+        {
+            if (dbfId <= 0) return null;
+            BgCardRef cr;
+            if (CardRefsByDbfId.TryGetValue(dbfId, out cr) && !string.IsNullOrEmpty(cr.CardId))
+            {
+                return cr.CardId;
+            }
+            return null;
+        }
+
+        public static BgCardRef ResolveCardRef(int dbfId)
+        {
+            if (dbfId <= 0) return null;
+            BgCardRef cr;
+            if (CardRefsByDbfId.TryGetValue(dbfId, out cr))
+            {
+                return cr;
+            }
+            return null;
+        }
+
         public static string ResolveCardNameById(string cardId, string fallback)
         {
             if (string.IsNullOrEmpty(cardId)) return fallback ?? string.Empty;
@@ -712,10 +734,12 @@ namespace SpeedMod
 
     internal static class BgPortraitCache
     {
-        private const int MaxEntries = 96;
+        private const int MaxEntries = 256;
+        private const int MaxLoadsPerFrame = 4;
         private static readonly Dictionary<string, Texture> s_textures = new Dictionary<string, Texture>(StringComparer.OrdinalIgnoreCase);
         private static readonly List<string> s_lruOrder = new List<string>();
         private static readonly List<IDisposable> s_ownedDisposables = new List<IDisposable>();
+        private static int s_loadsThisFrame;
 
         private static bool s_resolved;
         private static MethodInfo s_entGetCard;
@@ -728,13 +752,25 @@ namespace SpeedMod
         private static MethodInfo s_dispGetCardDef;
         private static MethodInfo s_cardDefGetPortrait3;
         private static MethodInfo s_cardDefGetPortrait4;
+        private static MethodInfo s_cardDefGetPortraitMat;
+        private static MethodInfo s_cardDefGetLeaderboardMat;
+        private static MethodInfo s_cardDefGetBuddyMat;
+        private static MethodInfo s_cardDefGetQuestRewardMat;
+        private static MethodInfo s_cardDefGetBgSpellMat;
         private static object s_tagPremiumNormal;
-        private static PropertyInfo s_assetProp;
+        private static PropertyInfo s_texHandleAssetProp;
+        private static PropertyInfo s_matHandleAssetProp;
+
+        public static void BeginFrame()
+        {
+            s_loadsThisFrame = 0;
+        }
 
         public static void Clear()
         {
             s_textures.Clear();
             s_lruOrder.Clear();
+            s_loadsThisFrame = 0;
             for (int i = 0; i < s_ownedDisposables.Count; i++)
             {
                 try { if (s_ownedDisposables[i] != null) s_ownedDisposables[i].Dispose(); } catch { }
@@ -776,55 +812,147 @@ namespace SpeedMod
         public static Texture GetTexture(string cardId)
         {
             if (string.IsNullOrEmpty(cardId)) return null;
+
             Texture existing;
-            if (s_textures.TryGetValue(cardId, out existing) && existing != null)
+            if (s_textures.TryGetValue(cardId, out existing))
             {
-                return existing;
+                // Permanently-null cached miss: do not retry DefLoader 60x/sec
+                if (object.ReferenceEquals(existing, null))
+                {
+                    return null;
+                }
+                // Live Unity Texture hit (free and unlimited)
+                if (existing != null)
+                {
+                    return existing;
+                }
+                // Native Unity Texture was destroyed; evict stale entry so it can reload within budget
+                s_textures.Remove(cardId);
+                s_lruOrder.Remove(cardId);
             }
 
-            EnsureReflection();
-            if (s_defLoaderGet == null || s_defLoaderGetCardDefStr == null || s_dispGetCardDef == null ||
-                (s_cardDefGetPortrait4 == null && s_cardDefGetPortrait3 == null))
+            // Only spend DefLoader budget during Repaint (or outside OnGUI events)
+            Event ev = Event.current;
+            if (ev != null && ev.type != EventType.Repaint)
             {
                 return null;
             }
+
+            if (s_loadsThisFrame >= MaxLoadsPerFrame)
+            {
+                return null;
+            }
+
+            EnsureReflection();
+            if (s_defLoaderGet == null || s_defLoaderGetCardDefStr == null || s_dispGetCardDef == null)
+            {
+                return null;
+            }
+            if (s_cardDefGetPortrait4 == null && s_cardDefGetPortrait3 == null && s_cardDefGetPortraitMat == null)
+            {
+                return null;
+            }
+
+            s_loadsThisFrame++;
 
             try
             {
                 object loader = s_defLoaderGet.Invoke(null, null);
                 if (loader == null) return null;
+
                 object dispDef = s_defLoaderGetCardDefStr.Invoke(loader, new object[] { cardId });
-                if (dispDef == null) return null;
-
-                if (dispDef is IDisposable) TrackDisposable((IDisposable)dispDef);
-                object cardDef = s_dispGetCardDef.Invoke(dispDef, null);
-                if (cardDef == null)
-                {
-                    if (s_textures.Count < MaxEntries) StoreTexture(cardId, null);
-                    return null;
-                }
-
-                object assetHandle = s_cardDefGetPortrait4 != null
-                    ? s_cardDefGetPortrait4.Invoke(cardDef, new object[] { s_tagPremiumNormal, 0, true, false })
-                    : s_cardDefGetPortrait3.Invoke(cardDef, new object[] { s_tagPremiumNormal, false, false });
-                if (assetHandle == null)
+                if (dispDef == null)
                 {
                     StoreTexture(cardId, null);
                     return null;
                 }
 
-                if (assetHandle is IDisposable) TrackDisposable((IDisposable)assetHandle);
-                if (s_assetProp == null)
+                if (dispDef is IDisposable) TrackDisposable((IDisposable)dispDef);
+                object cardDef = s_dispGetCardDef.Invoke(dispDef, null);
+                if (cardDef == null)
                 {
-                    s_assetProp = assetHandle.GetType().GetProperty("Asset", BindingFlags.Public | BindingFlags.Instance);
+                    StoreTexture(cardId, null);
+                    return null;
                 }
-                Texture tex = s_assetProp != null ? (s_assetProp.GetValue(assetHandle, null) as Texture) : null;
+
+                Texture tex = null;
+
+                // 1. Primary path: CardDef.GetPortraitTexture(TAG_PREMIUM, int, bool, bool) (or 3-param fallback)
+                if (s_cardDefGetPortrait4 != null || s_cardDefGetPortrait3 != null)
+                {
+                    object texHandle = null;
+                    try
+                    {
+                        texHandle = s_cardDefGetPortrait4 != null
+                            ? s_cardDefGetPortrait4.Invoke(cardDef, new object[] { s_tagPremiumNormal, 0, true, false })
+                            : s_cardDefGetPortrait3.Invoke(cardDef, new object[] { s_tagPremiumNormal, false, false });
+                    }
+                    catch
+                    {
+                        texHandle = null;
+                    }
+
+                    if (texHandle != null)
+                    {
+                        if (texHandle is IDisposable) TrackDisposable((IDisposable)texHandle);
+                        if (s_texHandleAssetProp == null)
+                        {
+                            s_texHandleAssetProp = texHandle.GetType().GetProperty("Asset", BindingFlags.Public | BindingFlags.Instance);
+                        }
+                        tex = s_texHandleAssetProp != null ? (s_texHandleAssetProp.GetValue(texHandle, null) as Texture) : null;
+                    }
+                }
+
+                // 2. Fallback path: CardDef.GetPortraitMaterial(TAG_PREMIUM, int) -> AssetHandle<Material>.Asset -> Material.mainTexture
+                if (tex == null && s_cardDefGetPortraitMat != null)
+                {
+                    tex = TryExtractMaterialFromMethod(cardDef, s_cardDefGetPortraitMat, new object[] { s_tagPremiumNormal, 0 });
+                }
+
+                // 3. BG-specific material fallbacks for heroes, buddies, quest rewards & tavern spells
+                if (tex == null && s_cardDefGetLeaderboardMat != null)
+                {
+                    tex = TryExtractMaterialFromMethod(cardDef, s_cardDefGetLeaderboardMat, null);
+                }
+                if (tex == null && s_cardDefGetBuddyMat != null)
+                {
+                    tex = TryExtractMaterialFromMethod(cardDef, s_cardDefGetBuddyMat, null);
+                }
+                if (tex == null && s_cardDefGetQuestRewardMat != null)
+                {
+                    tex = TryExtractMaterialFromMethod(cardDef, s_cardDefGetQuestRewardMat, null);
+                }
+                if (tex == null && s_cardDefGetBgSpellMat != null)
+                {
+                    tex = TryExtractMaterialFromMethod(cardDef, s_cardDefGetBgSpellMat, null);
+                }
+
                 StoreTexture(cardId, tex);
                 return tex;
             }
             catch
             {
                 StoreTexture(cardId, null);
+                return null;
+            }
+        }
+
+        private static Texture TryExtractMaterialFromMethod(object cardDef, MethodInfo method, object[] args)
+        {
+            try
+            {
+                object matHandle = method.Invoke(cardDef, args);
+                if (matHandle == null) return null;
+                if (matHandle is IDisposable) TrackDisposable((IDisposable)matHandle);
+                if (s_matHandleAssetProp == null)
+                {
+                    s_matHandleAssetProp = matHandle.GetType().GetProperty("Asset", BindingFlags.Public | BindingFlags.Instance);
+                }
+                Material mat = s_matHandleAssetProp != null ? (s_matHandleAssetProp.GetValue(matHandle, null) as Material) : null;
+                return mat != null ? mat.mainTexture : null;
+            }
+            catch
+            {
                 return null;
             }
         }
@@ -845,7 +973,7 @@ namespace SpeedMod
         {
             if (d == null) return;
             s_ownedDisposables.Add(d);
-            if (s_ownedDisposables.Count > MaxEntries * 2)
+            if (s_ownedDisposables.Count > MaxEntries * 3)
             {
                 IDisposable old = s_ownedDisposables[0];
                 s_ownedDisposables.RemoveAt(0);
@@ -890,25 +1018,44 @@ namespace SpeedMod
                 for (int i = 0; i < methods.Length; i++)
                 {
                     MethodInfo m = methods[i];
-                    if (m.Name != "GetPortraitTexture") continue;
-                    ParameterInfo[] ps = m.GetParameters();
-                    if (ps.Length == 4 && ps[1].ParameterType == typeof(int) && ps[2].ParameterType == typeof(bool) && ps[3].ParameterType == typeof(bool))
+                    if (m.Name == "GetPortraitTexture")
                     {
-                        s_cardDefGetPortrait4 = m;
-                        if (s_tagPremiumNormal == null)
+                        ParameterInfo[] ps = m.GetParameters();
+                        if (ps.Length == 4 && ps[1].ParameterType == typeof(int) && ps[2].ParameterType == typeof(bool) && ps[3].ParameterType == typeof(bool))
                         {
-                            s_tagPremiumNormal = ps[0].ParameterType.IsEnum ? Enum.ToObject(ps[0].ParameterType, 0) : (object)0;
+                            s_cardDefGetPortrait4 = m;
+                            if (s_tagPremiumNormal == null)
+                            {
+                                s_tagPremiumNormal = ps[0].ParameterType.IsEnum ? Enum.ToObject(ps[0].ParameterType, 0) : (object)0;
+                            }
+                        }
+                        else if (ps.Length == 3 && ps[1].ParameterType == typeof(bool) && ps[2].ParameterType == typeof(bool))
+                        {
+                            s_cardDefGetPortrait3 = m;
+                            if (s_tagPremiumNormal == null)
+                            {
+                                s_tagPremiumNormal = ps[0].ParameterType.IsEnum ? Enum.ToObject(ps[0].ParameterType, 0) : (object)0;
+                            }
                         }
                     }
-                    else if (ps.Length == 3 && ps[1].ParameterType == typeof(bool) && ps[2].ParameterType == typeof(bool))
+                    else if (m.Name == "GetPortraitMaterial")
                     {
-                        s_cardDefGetPortrait3 = m;
-                        if (s_tagPremiumNormal == null)
+                        ParameterInfo[] ps = m.GetParameters();
+                        if (ps.Length == 2 && ps[1].ParameterType == typeof(int))
                         {
-                            s_tagPremiumNormal = ps[0].ParameterType.IsEnum ? Enum.ToObject(ps[0].ParameterType, 0) : (object)0;
+                            s_cardDefGetPortraitMat = m;
+                            if (s_tagPremiumNormal == null)
+                            {
+                                s_tagPremiumNormal = ps[0].ParameterType.IsEnum ? Enum.ToObject(ps[0].ParameterType, 0) : (object)0;
+                            }
                         }
                     }
                 }
+
+                s_cardDefGetLeaderboardMat = cdef.GetMethod("GetLeaderboardTileFullPortrait", Type.EmptyTypes);
+                s_cardDefGetBuddyMat = cdef.GetMethod("GetBattlegroundHeroBuddyMaterial", Type.EmptyTypes);
+                s_cardDefGetQuestRewardMat = cdef.GetMethod("GetBattlegroundsQuestRewardPortraitMaterial", Type.EmptyTypes);
+                s_cardDefGetBgSpellMat = cdef.GetMethod("GetBattlegroundSpellOnBoardMaterial", Type.EmptyTypes);
             }
         }
 
@@ -2295,15 +2442,20 @@ namespace SpeedMod
 
         private static int s_mainTab;       // 0=Comps, 1=Unique, 2=Season, 3=Boards, 4=History
         private static bool s_compsOnlyLobby = true;
-        private static int s_expandedCompId = -1;
+        private static int s_selectedCompId = -1;
 
         private static string s_uniqueKind = "S15"; // S15, T7, Buddy, Prize, Quest
         private static bool s_buddiesOnlyLobby = true;
 
-        private static int s_seasonSubTab;  // 0=Timewarped, 1=Hero/Anomaly
+        private static int s_seasonSubTab;  // 0=Timewarped, 1=Heroes/Anomaly
         private static string s_timewarpFilter = "auto";
 
         private static int s_selectedPlayerId = -1;
+        private static int s_portraitBudgetFrame = -1;
+
+        private static BgDatabase s_sortedHeroesDb;
+        private static int s_sortedHeroesRaceHash = -1;
+        private static readonly List<BgHeroEntry> s_sortedHeroes = new List<BgHeroEntry>();
 
         private static Vector2 s_scroll;
         private static bool s_bodyScrollDragging;
@@ -2331,6 +2483,7 @@ namespace SpeedMod
         private static float s_nextFontSearchTime;
 
         private static GUIContent s_emptyContent;
+        private static GUIContent s_measureContent;
         private static bool s_assetsReady;
 
         // Apple Sequoia frosted-glass 9-slice surfaces (no chunky gold rims)
@@ -2365,6 +2518,8 @@ namespace SpeedMod
         private static Texture2D s_hairlineTex;
         private static Texture2D s_dotTex;
         private static Texture2D s_portraitFallbackTex;
+        private static Texture2D s_portraitPlaceholderTex;
+        private static Texture2D s_portraitBorderTex;
 
         private static GUIStyle s_titleStyle;
         private static GUIStyle s_sectionStyle;
@@ -2631,6 +2786,13 @@ namespace SpeedMod
 
         private static void DrawCore(float scale, SpeedModSettings settings)
         {
+            int frameCount = Time.frameCount;
+            if (frameCount != s_portraitBudgetFrame)
+            {
+                s_portraitBudgetFrame = frameCount;
+                BgPortraitCache.BeginFrame();
+            }
+
             s_hoverTooltip = null;
             s_hoverTriggerRect = new Rect(0f, 0f, 0f, 0f);
 
@@ -2824,7 +2986,47 @@ namespace SpeedMod
                 s_mutedStyle.normal.textColor = ColTextMuted;
                 string lobbyText = BuildLobbySummaryLine();
                 GUI.Label(new Rect(px + pad, curY, innerW, Mathf.Round(16f * scale)), lobbyText, s_mutedStyle);
-                curY += Mathf.Round(21f * scale);
+                curY += Mathf.Round(19f * scale);
+
+                // Active Anomaly compact banner with rounded in-game portrait (shown only when an anomaly is active)
+                if (!string.IsNullOrEmpty(BgGameTracker.AnomalyCardId))
+                {
+                    BgAnomalyEntry headerAnom = null;
+                    if (BgDataStore.Db != null)
+                    {
+                        BgDataStore.AnomaliesByCardId.TryGetValue(BgGameTracker.AnomalyCardId, out headerAnom);
+                    }
+                    string anomName = headerAnom != null && !string.IsNullOrEmpty(headerAnom.NameRu)
+                        ? headerAnom.NameRu
+                        : BgDataStore.ResolveCardNameById(BgGameTracker.AnomalyCardId, BgGameTracker.AnomalyCardId);
+                    float anomRowH = Mathf.Round(26f * scale);
+                    float anomArtSz = Mathf.Round(20f * scale);
+                    Rect anomBox = new Rect(px + pad, curY, innerW, anomRowH);
+                    bool anomHover = !s_pointerOnStickyTooltip && anomBox.Contains(mouse);
+                    DrawSurface(anomBox, anomHover ? s_cardHoverBoxStyle : s_cardActiveBoxStyle);
+
+                    Rect anomPr = new Rect(anomBox.x + Mathf.Round(4f * scale), anomBox.y + Mathf.Round((anomRowH - anomArtSz) * 0.5f), anomArtSz, anomArtSz);
+                    DrawPortraitForCard(anomPr, BgGameTracker.AnomalyCardId, Mathf.Round(5f * scale), panelAlpha);
+
+                    s_mutedStyle.fontSize = Mathf.RoundToInt(10f * scale);
+                    s_mutedStyle.normal.textColor = ColTealBright;
+                    GUI.Label(new Rect(anomPr.xMax + Mathf.Round(6f * scale), anomBox.y + Mathf.Round(4f * scale), Math.Max(30f, anomBox.width - anomArtSz - Mathf.Round(16f * scale)), anomRowH - Mathf.Round(6f * scale)),
+                        ModEntry.Loc("Аномалия: ", "Anomaly: ") + anomName, s_mutedStyle);
+                    s_mutedStyle.normal.textColor = ColTextMuted;
+
+                    if (anomHover && headerAnom != null)
+                    {
+                        string anomTip = ModEntry.Loc("Аномалия · ", "Anomaly · ") + headerAnom.NameRu +
+                            (!string.IsNullOrEmpty(headerAnom.TextRu) ? ("\n\n" + headerAnom.TextRu) : "") +
+                            (!string.IsNullOrEmpty(headerAnom.Tip) ? (ModEntry.Loc("\n\nСовет: ", "\n\nTip: ") + headerAnom.Tip) : "");
+                        SetHoverTooltip(anomTip, anomBox);
+                    }
+                    curY += anomRowH + Mathf.Round(5f * scale);
+                }
+                else
+                {
+                    curY += Mathf.Round(2f * scale);
+                }
 
                 // 5 Main Apple pill tabs
                 string[] tabNames = new string[] {
@@ -2837,7 +3039,7 @@ namespace SpeedMod
                 string[] tabTips = new string[] {
                     ModEntry.Loc("Топ компы меты, ключевые карты и гайды сборки (HSReplay + Firestone)", "Meta comps, core minions and build guides (HSReplay + Firestone)"),
                     ModEntry.Loc("Механики S15 (Стойкость, Цель, Воззвание) и карты вне Бестиария: Тир 7, Компаньоны, Призы, Квесты", "S15 keywords (Resilient, Mission, Invocation) & non-Bestiary cards: Tier 7, Buddies, Prizes, Quests"),
-                    ModEntry.Loc("Сезон 15: Хрономальная таверна (Х6 Малая и Х9 Ключевая), герой и аномалия", "Season 15: Timewarped Tavern (T6 Minor & T9 Major), Hero & Anomaly"),
+                    ModEntry.Loc("Сезон 15: Хрономальная таверна (Х6 Малая и Х9 Ключевая), тир-лист героев и аномалия", "Season 15: Timewarped Tavern (T6 Minor & T9 Major), Hero Tier List & Anomaly"),
                     ModEntry.Loc("Соперники лобби и визуальные столы (также при наведении на портрет слева)", "Lobby opponents & visual boards (also shown on leaderboard hover)"),
                     ModEntry.Loc("Личная история и статистика матчей Battlegrounds", "Personal Battlegrounds match history & stats")
                 };
@@ -2852,6 +3054,7 @@ namespace SpeedMod
                     if (DrawMiniBtn(tr, tabNames[i], hovered, s_mainTab == i, scale))
                     {
                         s_mainTab = i;
+                        s_selectedCompId = -1;
                         s_scroll = Vector2.zero;
                         s_bodyScrollDragging = false;
                         ClearTooltipState();
@@ -2968,14 +3171,9 @@ namespace SpeedMod
 
                     float cPad = Mathf.Round(8f * scale);
                     float artSz = Mathf.Round(56f * scale);
-                    Texture portrait = BgPortraitCache.GetTexture(cid);
-                    float textX = cr.x + cPad;
-                    if (portrait != null)
-                    {
-                        Rect pr = new Rect(cr.x + cPad, cr.y + Mathf.Round((cr.height - artSz) * 0.5f), artSz, artSz);
-                        DrawRoundedPortrait(pr, portrait, Mathf.Round(8f * scale), GUI.color.a);
-                        textX = pr.xMax + Mathf.Round(8f * scale);
-                    }
+                    Rect pr = new Rect(cr.x + cPad, cr.y + Mathf.Round((cr.height - artSz) * 0.5f), artSz, artSz);
+                    DrawPortraitForCard(pr, cid, Mathf.Round(8f * scale), GUI.color.a);
+                    float textX = pr.xMax + Mathf.Round(8f * scale);
                     float textW = cr.xMax - textX - cPad;
 
                     if (h != null)
@@ -3131,17 +3329,55 @@ namespace SpeedMod
         {
             // Handle sub-filter bars above scroll view cleanly per tab
             float subOffset = 0f;
-            if (s_mainTab == 0 && BgGameTracker.LobbyRaces.Count > 0)
+            if (s_mainTab == 0)
             {
-                Rect fRect = new Rect(viewRect.x, viewRect.y, Mathf.Round(186f * scale), Mathf.Round(23f * scale));
-                bool fHover = !s_pointerOnStickyTooltip && fRect.Contains(mouse);
-                if (DrawMiniBtn(fRect, s_compsOnlyLobby ? ModEntry.Loc("Фильтр: только расы лобби", "Filter: lobby tribes") : ModEntry.Loc("Фильтр: все расы", "Filter: all tribes"),
-                    fHover, s_compsOnlyLobby, scale))
+                if (s_selectedCompId >= 0)
                 {
-                    s_compsOnlyLobby = !s_compsOnlyLobby;
-                    s_scroll = Vector2.zero;
+                    BgCompEntry selComp = FindCompById(s_selectedCompId);
+                    if (selComp == null)
+                    {
+                        s_selectedCompId = -1;
+                    }
+                    else
+                    {
+                        float barH = Mathf.Round(24f * scale);
+                        float backW = Mathf.Round(76f * scale);
+                        Rect backRect = new Rect(viewRect.x, viewRect.y, backW, barH);
+                        bool backHover = !s_pointerOnStickyTooltip && backRect.Contains(mouse);
+                        bool clickedBack = DrawMiniBtn(backRect, ModEntry.Loc("‹ Назад", "‹ Back"), backHover, false, scale);
+
+                        float badgeW = Mathf.Round(26f * scale);
+                        float badgeH = Mathf.Round(18f * scale);
+                        DrawTierPill(new Rect(viewRect.xMax - badgeW, viewRect.y + Mathf.Round((barH - badgeH) * 0.5f), badgeW, badgeH), CompTierLabel(selComp.Tier), scale);
+
+                        s_titleStyle.fontSize = Mathf.RoundToInt(11.5f * scale);
+                        s_titleStyle.normal.textColor = ColTextPrimary;
+                        float titleX = backRect.xMax + Mathf.Round(8f * scale);
+                        float titleW = Math.Max(30f, viewRect.xMax - badgeW - Mathf.Round(6f * scale) - titleX);
+                        GUI.Label(new Rect(titleX, viewRect.y, titleW, barH), selComp.Name, s_titleStyle);
+
+                        subOffset = barH + Mathf.Round(7f * scale);
+                        if (clickedBack)
+                        {
+                            s_selectedCompId = -1;
+                            s_scroll = Vector2.zero;
+                            s_bodyScrollDragging = false;
+                            ClearTooltipState();
+                        }
+                    }
                 }
-                subOffset = Mathf.Round(29f * scale);
+                else if (BgGameTracker.LobbyRaces.Count > 0)
+                {
+                    Rect fRect = new Rect(viewRect.x, viewRect.y, Mathf.Round(186f * scale), Mathf.Round(23f * scale));
+                    bool fHover = !s_pointerOnStickyTooltip && fRect.Contains(mouse);
+                    if (DrawMiniBtn(fRect, s_compsOnlyLobby ? ModEntry.Loc("Фильтр: только расы лобби", "Filter: lobby tribes") : ModEntry.Loc("Фильтр: все расы", "Filter: all tribes"),
+                        fHover, s_compsOnlyLobby, scale))
+                    {
+                        s_compsOnlyLobby = !s_compsOnlyLobby;
+                        s_scroll = Vector2.zero;
+                    }
+                    subOffset = Mathf.Round(29f * scale);
+                }
             }
             else if (s_mainTab == 1)
             {
@@ -3292,7 +3528,7 @@ namespace SpeedMod
         {
             string[] labels = new string[] {
                 ModEntry.Loc("Хрономалия (Х6/Х9)", "Timewarped (T6/T9)"),
-                ModEntry.Loc("Герой / Аномалия", "Hero / Anomaly")
+                ModEntry.Loc("Герои / Аномалия", "Heroes / Anomaly")
             };
             float gap = Mathf.Round(5f * scale);
             float btnW = (viewRect.width - gap) / 2f;
@@ -3409,17 +3645,122 @@ namespace SpeedMod
             return sb.ToString();
         }
 
+        private static float MeasureHeight(GUIStyle style, string text, float width)
+        {
+            if (style == null || string.IsNullOrEmpty(text) || width < 1f) return 0f;
+            if (s_measureContent == null) s_measureContent = new GUIContent();
+            s_measureContent.text = text;
+            return style.CalcHeight(s_measureContent, width);
+        }
+
+        private static bool IsRowInViewport(float y, float itemH, float viewH, float scale)
+        {
+            float margin = 60f * scale;
+            return y + itemH >= -margin && y <= viewH + margin;
+        }
+
+        private static bool IsCardOwned(string cardId)
+        {
+            if (string.IsNullOrEmpty(cardId) || !BgGameTracker.InBgMatch || BgGameTracker.OwnedCardIds.Count == 0)
+            {
+                return false;
+            }
+            string goldenId = cardId + "_G";
+            for (int i = 0; i < BgGameTracker.OwnedCardIds.Count; i++)
+            {
+                string owned = BgGameTracker.OwnedCardIds[i];
+                if (string.Equals(owned, cardId, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(owned, goldenId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static string GetCompLeadCardId(BgCompEntry c)
+        {
+            if (c == null) return null;
+            if (c.CoreDbfIds != null)
+            {
+                for (int i = 0; i < c.CoreDbfIds.Count; i++)
+                {
+                    string cid = BgDataStore.ResolveCardId(c.CoreDbfIds[i]);
+                    if (!string.IsNullOrEmpty(cid)) return cid;
+                }
+            }
+            if (c.AddonDbfIds != null)
+            {
+                for (int i = 0; i < c.AddonDbfIds.Count; i++)
+                {
+                    string cid = BgDataStore.ResolveCardId(c.AddonDbfIds[i]);
+                    if (!string.IsNullOrEmpty(cid)) return cid;
+                }
+            }
+            return null;
+        }
+
+        private static BgCompEntry FindCompById(int compId)
+        {
+            if (BgDataStore.Db == null || BgDataStore.Db.Comps == null) return null;
+            List<BgCompEntry> comps = BgDataStore.Db.Comps;
+            for (int i = 0; i < comps.Count; i++)
+            {
+                if (comps[i].Id == compId) return comps[i];
+            }
+            return null;
+        }
+
+        private static string BuildCompCardTooltip(int dbfId, string cardId, string cardName, bool owned, bool isCore)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append(cardName);
+            BgCardRef cr = BgDataStore.ResolveCardRef(dbfId);
+            if (cr != null && cr.Tier > 0)
+            {
+                sb.Append(" · T").Append(cr.Tier.ToString(CultureInfo.InvariantCulture));
+            }
+            sb.Append(isCore ? ModEntry.Loc(" · Ядро", " · Core") : ModEntry.Loc(" · Дополнение", " · Add-on"));
+            if (owned)
+            {
+                sb.Append(ModEntry.Loc(" · ✓ На столе/в руке", " · ✓ Owned"));
+            }
+            if (cr != null && cr.AvgPlacement > 0f)
+            {
+                sb.Append("\n").Append(ModEntry.Loc("Ср. место: ", "Avg Place: "))
+                  .Append(cr.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture));
+            }
+            string desc = FindCardDescription(cardId);
+            if (!string.IsNullOrEmpty(desc))
+            {
+                sb.Append("\n\n").Append(desc);
+            }
+            return sb.ToString();
+        }
+
         private static float RenderComps(float width, float scale, Vector2 mouse, float startY, Rect viewportScreenRect, bool measureOnly)
         {
+            if (s_selectedCompId >= 0)
+            {
+                BgCompEntry sel = FindCompById(s_selectedCompId);
+                if (sel != null)
+                {
+                    return RenderCompDetail(sel, width, scale, mouse, startY, viewportScreenRect, measureOnly);
+                }
+                s_selectedCompId = -1;
+            }
+
             List<BgCompEntry> comps = BgDataStore.Db.Comps;
             float y = startY;
             float pad = Mathf.Round(10f * scale);
+            float artSz = Mathf.Round(48f * scale);
+            float artGap = Mathf.Round(10f * scale);
             float badgeW = Mathf.Round(28f * scale);
             float badgeH = Mathf.Round(19f * scale);
             float viewH = viewportScreenRect.height;
 
             s_sectionStyle.fontSize = Mathf.RoundToInt(12f * scale);
-            s_bodyStyle.fontSize = Mathf.RoundToInt(10.5f * scale);
+            s_bodyStyle.fontSize = Mathf.RoundToInt(10f * scale);
             s_mutedStyle.fontSize = Mathf.RoundToInt(10f * scale);
 
             for (int i = 0; i < comps.Count; i++)
@@ -3443,84 +3784,50 @@ namespace SpeedMod
                 }
                 string coreLine = coreSb.ToString();
 
-                bool expanded = (s_expandedCompId == c.Id);
-                string whenText = expanded && !string.IsNullOrEmpty(c.WhenToCommit)
-                    ? (ModEntry.Loc("Когда собирать: ", "When to commit: ") + c.WhenToCommit)
-                    : string.Empty;
-                string howText = expanded && !string.IsNullOrEmpty(c.HowToPlay)
-                    ? (ModEntry.Loc("Как играть: ", "How to play: ") + c.HowToPlay)
-                    : string.Empty;
+                float rightX = pad + artSz + artGap;
+                float rightW = Math.Max(40f, width - rightX - pad);
+                float titleW = Math.Max(40f, rightW - badgeW - Mathf.Round(6f * scale));
 
-                float titleW = Math.Max(40f, width - pad * 2f - badgeW - Mathf.Round(8f * scale));
-                float textW = Math.Max(40f, width - pad * 2f);
-                float bulletIndent = Mathf.Round(10f * scale);
+                float titleH = MeasureHeight(s_sectionStyle, c.Name, titleW);
+                float metaH = MeasureHeight(s_mutedStyle, metaLine, rightW);
+                float coreH = MeasureHeight(s_bodyStyle, coreLine, rightW);
+                float rightBlockH = Math.Max(titleH, badgeH) + Mathf.Round(2f * scale) + metaH + Mathf.Round(3f * scale) + coreH;
+                float cardH = pad * 2f + Math.Max(artSz, rightBlockH);
 
-                float titleH = s_sectionStyle.CalcHeight(new GUIContent(c.Name), titleW);
-                float metaH = s_mutedStyle.CalcHeight(new GUIContent(metaLine), titleW);
-                float coreH = s_bodyStyle.CalcHeight(new GUIContent(coreLine), textW);
-                float whenH = whenText.Length > 0 ? s_mutedStyle.CalcHeight(new GUIContent(whenText), textW - bulletIndent) : 0f;
-                float howH = howText.Length > 0 ? s_mutedStyle.CalcHeight(new GUIContent(howText), textW - bulletIndent) : 0f;
-                float guideExtraH = 0f;
-                if (expanded && (whenH > 0f || howH > 0f))
-                {
-                    guideExtraH = Mathf.Round(10f * scale) + whenH + (whenH > 0f && howH > 0f ? Mathf.Round(5f * scale) : 0f) + howH;
-                }
-                float cardH = pad * 2f + Math.Max(titleH, badgeH) + metaH + coreH + guideExtraH + Mathf.Round(6f * scale);
-
-                if (!measureOnly && y + cardH >= -2f && y <= viewH + 2f)
+                if (!measureOnly && IsRowInViewport(y, cardH, viewH, scale))
                 {
                     Rect box = new Rect(0f, y, width, cardH);
                     bool hover = box.Contains(mouse);
-                    DrawSurface(box, expanded ? s_cardActiveBoxStyle : (hover ? s_cardHoverBoxStyle : s_cardBoxStyle));
+                    DrawSurface(box, hover ? s_cardHoverBoxStyle : s_cardBoxStyle);
+
+                    // Rounded key-card portrait on the left (matching Apple concept)
+                    string leadCardId = GetCompLeadCardId(c);
+                    Rect artRect = new Rect(pad, y + Mathf.Round((cardH - artSz) * 0.5f), artSz, artSz);
+                    DrawPortraitForCard(artRect, leadCardId, Mathf.Round(8f * scale), GUI.color.a);
 
                     s_sectionStyle.normal.textColor = ColTextPrimary;
-                    GUI.Label(new Rect(pad, y + pad, titleW, titleH), c.Name, s_sectionStyle);
+                    GUI.Label(new Rect(rightX, y + pad, titleW, titleH), c.Name, s_sectionStyle);
                     DrawTierPill(new Rect(width - pad - badgeW, y + pad, badgeW, badgeH), tierLbl, scale);
 
-                    float lineY = y + pad + Math.Max(titleH, badgeH) + Mathf.Round(1f * scale);
+                    float lineY = y + pad + Math.Max(titleH, badgeH) + Mathf.Round(2f * scale);
                     s_mutedStyle.normal.textColor = c.Tier <= 1 ? ColChampagne : ColTextMuted;
-                    GUI.Label(new Rect(pad, lineY, textW, metaH), metaLine, s_mutedStyle);
+                    GUI.Label(new Rect(rightX, lineY, rightW, metaH), metaLine, s_mutedStyle);
                     lineY += metaH + Mathf.Round(3f * scale);
 
                     s_bodyStyle.normal.textColor = ColTextBody;
-                    GUI.Label(new Rect(pad, lineY, textW, coreH), coreLine, s_bodyStyle);
-                    lineY += coreH;
+                    GUI.Label(new Rect(rightX, lineY, rightW, coreH), coreLine, s_bodyStyle);
 
-                    if (expanded && (whenH > 0f || howH > 0f))
-                    {
-                        lineY += Mathf.Round(5f * scale);
-                        GUI.DrawTexture(new Rect(pad, lineY, textW, 1f), s_hairlineTex);
-                        lineY += Mathf.Round(5f * scale);
-                        float dotSz = Mathf.Round(5f * scale);
-
-                        s_mutedStyle.normal.textColor = ColTextBody;
-                        if (whenH > 0f)
-                        {
-                            Color prevC = GUI.color;
-                            GUI.color = new Color(ColTeal.r, ColTeal.g, ColTeal.b, prevC.a);
-                            GUI.DrawTexture(new Rect(pad, lineY + Mathf.Round(4f * scale), dotSz, dotSz), s_dotTex, ScaleMode.ScaleToFit, true);
-                            GUI.color = prevC;
-                            GUI.Label(new Rect(pad + bulletIndent, lineY, textW - bulletIndent, whenH), whenText, s_mutedStyle);
-                            lineY += whenH + Mathf.Round(5f * scale);
-                        }
-                        if (howH > 0f)
-                        {
-                            Color prevC = GUI.color;
-                            GUI.color = new Color(ColChampagne.r, ColChampagne.g, ColChampagne.b, prevC.a);
-                            GUI.DrawTexture(new Rect(pad, lineY + Mathf.Round(4f * scale), dotSz, dotSz), s_dotTex, ScaleMode.ScaleToFit, true);
-                            GUI.color = prevC;
-                            GUI.Label(new Rect(pad + bulletIndent, lineY, textW - bulletIndent, howH), howText, s_mutedStyle);
-                        }
-                    }
-
-                    if (hover && (!string.IsNullOrEmpty(c.WhenToCommit) || !string.IsNullOrEmpty(c.HowToPlay) || !string.IsNullOrEmpty(c.Summary)))
+                    if (hover)
                     {
                         SetHoverTooltip(BuildCompTooltip(c, coreLine), LocalToScreenRect(box, viewportScreenRect));
                     }
 
                     if (Event.current != null && Event.current.type == EventType.MouseUp && Event.current.button == 0 && hover)
                     {
-                        s_expandedCompId = expanded ? -1 : c.Id;
+                        s_selectedCompId = c.Id;
+                        s_scroll = Vector2.zero;
+                        s_bodyScrollDragging = false;
+                        ClearTooltipState();
                         Event.current.Use();
                     }
                 }
@@ -3534,6 +3841,258 @@ namespace SpeedMod
                 GUI.Label(new Rect(0f, startY + 8f, width, 30f), ModEntry.Loc("Нет компов под текущий фильтр.", "No comps match this filter."), s_mutedStyle);
             }
             return y - startY;
+        }
+
+        private static float RenderCompDetail(BgCompEntry c, float width, float scale, Vector2 mouse, float startY, Rect viewportScreenRect, bool measureOnly)
+        {
+            float y = startY;
+            float pad = Mathf.Round(10f * scale);
+            float viewH = viewportScreenRect.height;
+
+            s_sectionStyle.fontSize = Mathf.RoundToInt(12f * scale);
+            s_bodyStyle.fontSize = Mathf.RoundToInt(10.5f * scale);
+            s_mutedStyle.fontSize = Mathf.RoundToInt(10f * scale);
+
+            // 1. Comp Hero Summary Card
+            int ownedCore = 0;
+            int totalCore = c.CoreDbfIds != null ? c.CoreDbfIds.Count : 0;
+            if (BgGameTracker.InBgMatch && c.CoreDbfIds != null)
+            {
+                for (int k = 0; k < c.CoreDbfIds.Count; k++)
+                {
+                    if (IsCardOwned(BgDataStore.ResolveCardId(c.CoreDbfIds[k]))) ownedCore++;
+                }
+            }
+
+            string tribeStr = c.PrimaryTribe > 0 ? BgDataStore.GetRaceNameRu(c.PrimaryTribe) : ModEntry.Loc("Смешанный", "Menagerie");
+            StringBuilder metaSb = new StringBuilder();
+            metaSb.Append(tribeStr);
+            if (c.AvgPlacement > 0f)
+            {
+                metaSb.Append(ModEntry.Loc(" · Ср. место ", " · Avg Place "))
+                      .Append(c.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture));
+            }
+            if (BgGameTracker.InBgMatch && totalCore > 0)
+            {
+                metaSb.Append(ModEntry.Loc(" · Ядро: ", " · Owned: "))
+                      .Append(ownedCore.ToString(CultureInfo.InvariantCulture))
+                      .Append("/")
+                      .Append(totalCore.ToString(CultureInfo.InvariantCulture));
+            }
+            string metaLine = metaSb.ToString();
+
+            float leadSz = Mathf.Round(54f * scale);
+            float leadGap = Mathf.Round(10f * scale);
+            float hRightX = pad + leadSz + leadGap;
+            float hRightW = Math.Max(40f, width - hRightX - pad);
+            float fullInnerW = Math.Max(40f, width - pad * 2f);
+
+            float titleH = MeasureHeight(s_sectionStyle, c.Name, hRightW);
+            float metaH = MeasureHeight(s_mutedStyle, metaLine, hRightW);
+            float sumH = !string.IsNullOrEmpty(c.Summary) ? MeasureHeight(s_bodyStyle, c.Summary, fullInnerW) : 0f;
+            float topBlockH = Math.Max(leadSz, titleH + Mathf.Round(3f * scale) + metaH);
+            float hdrCardH = pad * 2f + topBlockH + (sumH > 0f ? (Mathf.Round(7f * scale) + sumH) : 0f);
+
+            if (!measureOnly && IsRowInViewport(y, hdrCardH, viewH, scale))
+            {
+                DrawSurface(new Rect(0f, y, width, hdrCardH), s_cardBoxStyle);
+                Rect leadRect = new Rect(pad, y + pad, leadSz, leadSz);
+                DrawPortraitForCard(leadRect, GetCompLeadCardId(c), Mathf.Round(9f * scale), GUI.color.a);
+
+                s_sectionStyle.normal.textColor = ColTextPrimary;
+                GUI.Label(new Rect(hRightX, y + pad, hRightW, titleH), c.Name, s_sectionStyle);
+
+                s_mutedStyle.normal.textColor = ownedCore > 0 ? ColTealBright : (c.Tier <= 1 ? ColChampagneBright : ColTextMuted);
+                GUI.Label(new Rect(hRightX, y + pad + titleH + Mathf.Round(3f * scale), hRightW, metaH), metaLine, s_mutedStyle);
+
+                if (sumH > 0f)
+                {
+                    s_bodyStyle.normal.textColor = ColTextBody;
+                    GUI.Label(new Rect(pad, y + pad + topBlockH + Mathf.Round(7f * scale), fullInnerW, sumH), c.Summary, s_bodyStyle);
+                }
+            }
+            y += hdrCardH + Mathf.Round(8f * scale);
+
+            // 2. Core Cards Visual Portrait Grid
+            if (c.CoreDbfIds != null && c.CoreDbfIds.Count > 0)
+            {
+                y += RenderCompCardGrid(
+                    ModEntry.Loc("Ядро сборки", "Core Cards"),
+                    c.CoreDbfIds, true, width, scale, mouse, y, viewportScreenRect, measureOnly);
+                y += Mathf.Round(8f * scale);
+            }
+
+            // 3. Addon Cards Visual Portrait Grid
+            if (c.AddonDbfIds != null && c.AddonDbfIds.Count > 0)
+            {
+                y += RenderCompCardGrid(
+                    ModEntry.Loc("Дополнения и саппорты", "Add-ons & Supports"),
+                    c.AddonDbfIds, false, width, scale, mouse, y, viewportScreenRect, measureOnly);
+                y += Mathf.Round(8f * scale);
+            }
+
+            // 4. Build Guide Card (WhenToCommit + HowToPlay)
+            bool hasWhen = !string.IsNullOrEmpty(c.WhenToCommit);
+            bool hasHow = !string.IsNullOrEmpty(c.HowToPlay);
+            if (hasWhen || hasHow)
+            {
+                string guideHdr = ModEntry.Loc("Гайд по сборке", "Build Guide");
+                string whenLbl = ModEntry.Loc("Когда собирать", "When to commit");
+                string howLbl = ModEntry.Loc("Как играть", "How to play");
+                float bulletIndent = Mathf.Round(11f * scale);
+                float gHdrH = Mathf.Round(18f * scale);
+                float lblH = Mathf.Round(15f * scale);
+                float whenBodyH = hasWhen ? MeasureHeight(s_bodyStyle, c.WhenToCommit, fullInnerW - bulletIndent) : 0f;
+                float howBodyH = hasHow ? MeasureHeight(s_bodyStyle, c.HowToPlay, fullInnerW - bulletIndent) : 0f;
+
+                float guideH = pad * 2f + gHdrH + Mathf.Round(6f * scale);
+                if (hasWhen) guideH += lblH + Mathf.Round(2f * scale) + whenBodyH;
+                if (hasWhen && hasHow) guideH += Mathf.Round(12f * scale);
+                if (hasHow) guideH += lblH + Mathf.Round(2f * scale) + howBodyH;
+
+                if (!measureOnly && IsRowInViewport(y, guideH, viewH, scale))
+                {
+                    DrawSurface(new Rect(0f, y, width, guideH), s_cardBoxStyle);
+                    float cy = y + pad;
+                    s_sectionStyle.fontSize = Mathf.RoundToInt(11.5f * scale);
+                    s_sectionStyle.normal.textColor = ColChampagneBright;
+                    GUI.Label(new Rect(pad, cy, fullInnerW, gHdrH), guideHdr, s_sectionStyle);
+                    cy += gHdrH + Mathf.Round(3f * scale);
+                    GUI.DrawTexture(new Rect(pad, cy, fullInnerW, 1f), s_hairlineTex);
+                    cy += Mathf.Round(5f * scale);
+
+                    float dotSz = Mathf.Round(5f * scale);
+                    if (hasWhen)
+                    {
+                        Color prevC = GUI.color;
+                        GUI.color = new Color(ColTeal.r, ColTeal.g, ColTeal.b, prevC.a);
+                        GUI.DrawTexture(new Rect(pad, cy + Mathf.Round(5f * scale), dotSz, dotSz), s_dotTex, ScaleMode.ScaleToFit, true);
+                        GUI.color = prevC;
+                        s_mutedStyle.fontSize = Mathf.RoundToInt(10f * scale);
+                        s_mutedStyle.normal.textColor = ColTealBright;
+                        GUI.Label(new Rect(pad + bulletIndent, cy, fullInnerW - bulletIndent, lblH), whenLbl, s_mutedStyle);
+                        cy += lblH + Mathf.Round(2f * scale);
+
+                        s_bodyStyle.fontSize = Mathf.RoundToInt(10.5f * scale);
+                        s_bodyStyle.normal.textColor = ColTextBody;
+                        GUI.Label(new Rect(pad + bulletIndent, cy, fullInnerW - bulletIndent, whenBodyH), c.WhenToCommit, s_bodyStyle);
+                        cy += whenBodyH;
+                    }
+                    if (hasWhen && hasHow)
+                    {
+                        cy += Mathf.Round(6f * scale);
+                        GUI.DrawTexture(new Rect(pad, cy, fullInnerW, 1f), s_hairlineTex);
+                        cy += Mathf.Round(6f * scale);
+                    }
+                    if (hasHow)
+                    {
+                        Color prevC = GUI.color;
+                        GUI.color = new Color(ColChampagne.r, ColChampagne.g, ColChampagne.b, prevC.a);
+                        GUI.DrawTexture(new Rect(pad, cy + Mathf.Round(5f * scale), dotSz, dotSz), s_dotTex, ScaleMode.ScaleToFit, true);
+                        GUI.color = prevC;
+                        s_mutedStyle.fontSize = Mathf.RoundToInt(10f * scale);
+                        s_mutedStyle.normal.textColor = ColChampagneBright;
+                        GUI.Label(new Rect(pad + bulletIndent, cy, fullInnerW - bulletIndent, lblH), howLbl, s_mutedStyle);
+                        cy += lblH + Mathf.Round(2f * scale);
+
+                        s_bodyStyle.fontSize = Mathf.RoundToInt(10.5f * scale);
+                        s_bodyStyle.normal.textColor = ColTextBody;
+                        GUI.Label(new Rect(pad + bulletIndent, cy, fullInnerW - bulletIndent, howBodyH), c.HowToPlay, s_bodyStyle);
+                    }
+                }
+                y += guideH + Mathf.Round(6f * scale);
+            }
+
+            return y - startY;
+        }
+
+        private static float RenderCompCardGrid(
+            string sectionTitle,
+            List<int> dbfIds,
+            bool isCore,
+            float width,
+            float scale,
+            Vector2 mouse,
+            float startY,
+            Rect viewportScreenRect,
+            bool measureOnly)
+        {
+            float y = startY;
+            float viewH = viewportScreenRect.height;
+            float hdrH = Mathf.Round(18f * scale);
+
+            if (!measureOnly && IsRowInViewport(y, hdrH, viewH, scale))
+            {
+                s_sectionStyle.fontSize = Mathf.RoundToInt(11f * scale);
+                s_sectionStyle.normal.textColor = isCore ? ColTealBright : ColTextPrimary;
+                GUI.Label(new Rect(Mathf.Round(2f * scale), y, width - Mathf.Round(4f * scale), hdrH),
+                    sectionTitle + " (" + dbfIds.Count.ToString(CultureInfo.InvariantCulture) + ")", s_sectionStyle);
+            }
+            y += hdrH + Mathf.Round(5f * scale);
+
+            int cols = 4;
+            float gap = Mathf.Round(6f * scale);
+            float tileW = Mathf.Floor((width - gap * (cols - 1)) / cols);
+            float tileInset = Mathf.Round(5f * scale);
+            float artSz = Math.Max(Mathf.Round(36f * scale), tileW - tileInset * 2f);
+            float nameH = Mathf.Round(28f * scale);
+            float tileH = tileInset + artSz + Mathf.Round(4f * scale) + nameH + tileInset;
+            int rows = (dbfIds.Count + cols - 1) / cols;
+
+            for (int r = 0; r < rows; r++)
+            {
+                float rowY = y + r * (tileH + gap);
+                if (!measureOnly && IsRowInViewport(rowY, tileH, viewH, scale))
+                {
+                    for (int col = 0; col < cols; col++)
+                    {
+                        int idx = r * cols + col;
+                        if (idx >= dbfIds.Count) break;
+
+                        int dbfId = dbfIds[idx];
+                        string cardId = BgDataStore.ResolveCardId(dbfId);
+                        string cardName = BgDataStore.ResolveCardName(dbfId);
+                        bool owned = IsCardOwned(cardId);
+
+                        Rect tile = new Rect(col * (tileW + gap), rowY, tileW, tileH);
+                        bool hover = tile.Contains(mouse);
+                        GUIStyle tileStyle = owned
+                            ? s_cardActiveBoxStyle
+                            : (hover ? s_cardHoverBoxStyle : s_cardBoxStyle);
+                        DrawSurface(tile, tileStyle);
+
+                        Rect artRect = new Rect(tile.x + tileInset, tile.y + tileInset, artSz, artSz);
+                        DrawPortraitForCard(artRect, cardId, Mathf.Round(8f * scale), GUI.color.a);
+
+                        if (owned)
+                        {
+                            float chkSz = Mathf.Round(16f * scale);
+                            Rect chkRect = new Rect(artRect.xMax - chkSz - Mathf.Round(2f * scale), artRect.y + Mathf.Round(2f * scale), chkSz, chkSz);
+                            DrawSurface(chkRect, s_tierAStyle);
+                            s_badgeStyle.fontSize = Mathf.RoundToInt(9.5f * scale);
+                            s_badgeStyle.fontStyle = FontStyle.Bold;
+                            s_badgeStyle.normal.textColor = ColTealBright;
+                            GUI.Label(chkRect, "✓", s_badgeStyle);
+                        }
+
+                        TextClipping prevClip = s_mutedStyle.clipping;
+                        s_mutedStyle.clipping = TextClipping.Clip;
+                        s_mutedStyle.fontSize = Mathf.RoundToInt(8.8f * scale);
+                        s_mutedStyle.normal.textColor = owned ? ColTealBright : ColTextPrimary;
+                        GUI.Label(new Rect(tile.x + Mathf.Round(4f * scale), artRect.yMax + Mathf.Round(3f * scale), tile.width - Mathf.Round(8f * scale), nameH), cardName, s_mutedStyle);
+                        s_mutedStyle.clipping = prevClip;
+
+                        if (hover)
+                        {
+                            string tip = BuildCompCardTooltip(dbfId, cardId, cardName, owned, isCore);
+                            SetHoverTooltip(tip, LocalToScreenRect(tile, viewportScreenRect));
+                        }
+                    }
+                }
+            }
+
+            float gridH = rows > 0 ? (rows * tileH + (rows - 1) * gap) : 0f;
+            return (y - startY) + gridH;
         }
 
         private static float RenderUniqueCards(float width, float scale, Vector2 mouse, float startY, Rect viewportScreenRect, bool measureOnly)
@@ -3611,24 +4170,31 @@ namespace SpeedMod
                     meta = meta + ModEntry.Loc(" · Ср. ", " · Avg ") + u.AvgPlacement.ToString("0.00", CultureInfo.InvariantCulture);
                 }
 
+                float artSz = Mathf.Round(36f * scale);
+                float artGap = Mathf.Round(9f * scale);
+                float rightX = pad + artSz + artGap;
+                float rightW = Math.Max(40f, width - rightX - pad);
                 float pillW = Mathf.Round(36f * scale);
                 float pillH = Mathf.Round(18f * scale);
-                float titleW = Math.Max(40f, width - pad * 2f - pillW - Mathf.Round(6f * scale));
-                float textW = Math.Max(40f, width - pad * 2f);
+                float titleW = Math.Max(40f, rightW - pillW - Mathf.Round(6f * scale));
 
-                float h1 = s_sectionStyle.CalcHeight(new GUIContent(u.NameRu), titleW);
-                float hMeta = meta.Length > 0 ? s_mutedStyle.CalcHeight(new GUIContent(meta), textW) : 0f;
-                float h2 = !string.IsNullOrEmpty(u.TextRu) ? s_bodyStyle.CalcHeight(new GUIContent(u.TextRu), textW) : 0f;
-                float cardH = pad * 2f + Math.Max(h1, pillH) + hMeta + h2 + Mathf.Round(6f * scale);
+                float h1 = MeasureHeight(s_sectionStyle, u.NameRu, titleW);
+                float hMeta = meta.Length > 0 ? MeasureHeight(s_mutedStyle, meta, rightW) : 0f;
+                float h2 = !string.IsNullOrEmpty(u.TextRu) ? MeasureHeight(s_bodyStyle, u.TextRu, rightW) : 0f;
+                float contentH = Math.Max(h1, pillH) + (hMeta > 0f ? (Mathf.Round(2f * scale) + hMeta) : 0f) + (h2 > 0f ? (Mathf.Round(2f * scale) + h2) : 0f);
+                float cardH = pad * 2f + Math.Max(artSz, contentH) + Mathf.Round(2f * scale);
 
-                if (!measureOnly && y + cardH >= -2f && y <= viewH + 2f)
+                if (!measureOnly && IsRowInViewport(y, cardH, viewH, scale))
                 {
                     Rect box = new Rect(0f, y, width, cardH);
                     bool hover = box.Contains(mouse);
                     DrawSurface(box, hover ? s_cardHoverBoxStyle : s_cardBoxStyle);
 
+                    Rect artRect = new Rect(pad, y + pad, artSz, artSz);
+                    DrawPortraitForCard(artRect, u.CardId, Mathf.Round(7f * scale), GUI.color.a);
+
                     s_sectionStyle.normal.textColor = ColTextPrimary;
-                    GUI.Label(new Rect(pad, y + pad, titleW, h1), u.NameRu, s_sectionStyle);
+                    GUI.Label(new Rect(rightX, y + pad, titleW, h1), u.NameRu, s_sectionStyle);
 
                     Rect pr = new Rect(width - pad - pillW, y + pad, pillW, pillH);
                     DrawSurface(pr, s_metaPillStyle);
@@ -3641,13 +4207,13 @@ namespace SpeedMod
                     if (hMeta > 0f)
                     {
                         s_mutedStyle.normal.textColor = ColTextMuted;
-                        GUI.Label(new Rect(pad, cy, textW, hMeta), meta, s_mutedStyle);
+                        GUI.Label(new Rect(rightX, cy, rightW, hMeta), meta, s_mutedStyle);
                         cy += hMeta + Mathf.Round(2f * scale);
                     }
                     if (h2 > 0f)
                     {
                         s_bodyStyle.normal.textColor = ColTextBody;
-                        GUI.Label(new Rect(pad, cy, textW, h2), u.TextRu, s_bodyStyle);
+                        GUI.Label(new Rect(rightX, cy, rightW, h2), u.TextRu, s_bodyStyle);
                     }
 
                     if (hover && !string.IsNullOrEmpty(u.TextRu))
@@ -3760,10 +4326,10 @@ namespace SpeedMod
             string bannerTitle = GetTimewarpBannerTitle();
             string bannerBody = GetTimewarpBannerBody();
             float textW = Math.Max(40f, width - pad * 2f);
-            float bh1 = s_sectionStyle.CalcHeight(new GUIContent(bannerTitle), textW);
-            float bh2 = s_bodyStyle.CalcHeight(new GUIContent(bannerBody), textW);
+            float bh1 = MeasureHeight(s_sectionStyle, bannerTitle, textW);
+            float bh2 = MeasureHeight(s_bodyStyle, bannerBody, textW);
             float bCardH = pad * 2f + bh1 + bh2 + Mathf.Round(4f * scale);
-            if (!measureOnly && y + bCardH >= -2f && y <= viewH + 2f)
+            if (!measureOnly && IsRowInViewport(y, bCardH, viewH, scale))
             {
                 DrawSurface(new Rect(0f, y, width, bCardH), s_calloutWarmBoxStyle);
                 s_sectionStyle.normal.textColor = ColChampagneBright;
@@ -3776,7 +4342,11 @@ namespace SpeedMod
             int shown = 0;
             int nonActiveShown = 0;
             bool truncated = false;
-            const int MaxNonActiveShown = 90;
+            const int MaxNonActiveShown = 300;
+            float artSz = Mathf.Round(36f * scale);
+            float artGap = Mathf.Round(9f * scale);
+            float rightX = pad + artSz + artGap;
+            float rightW = Math.Max(40f, width - rightX - pad);
 
             for (int pass = 0; pass < 2; pass++)
             {
@@ -3818,21 +4388,25 @@ namespace SpeedMod
 
                     float pillW = Mathf.Round(66f * scale);
                     float pillH = Mathf.Round(18f * scale);
-                    float titleW = Math.Max(40f, width - pad * 2f - pillW - Mathf.Round(6f * scale));
+                    float titleW = Math.Max(40f, rightW - pillW - Mathf.Round(6f * scale));
 
-                    float h1 = s_sectionStyle.CalcHeight(new GUIContent(titleLine), titleW);
-                    float h2 = !string.IsNullOrEmpty(tw.TextRu) ? s_bodyStyle.CalcHeight(new GUIContent(tw.TextRu), textW) : 0f;
-                    float h3 = metaLine.Length > 0 ? s_mutedStyle.CalcHeight(new GUIContent(metaLine), textW) : 0f;
-                    float cardH = pad * 2f + Math.Max(h1, pillH) + h2 + h3 + Mathf.Round(7f * scale);
+                    float h1 = MeasureHeight(s_sectionStyle, titleLine, titleW);
+                    float h2 = !string.IsNullOrEmpty(tw.TextRu) ? MeasureHeight(s_bodyStyle, tw.TextRu, rightW) : 0f;
+                    float h3 = metaLine.Length > 0 ? MeasureHeight(s_mutedStyle, metaLine, rightW) : 0f;
+                    float contentH = Math.Max(h1, pillH) + (h2 > 0f ? (Mathf.Round(3f * scale) + h2) : 0f) + (h3 > 0f ? (Mathf.Round(3f * scale) + h3) : 0f);
+                    float cardH = pad * 2f + Math.Max(artSz, contentH) + Mathf.Round(2f * scale);
 
-                    if (!measureOnly && y + cardH >= -2f && y <= viewH + 2f)
+                    if (!measureOnly && IsRowInViewport(y, cardH, viewH, scale))
                     {
                         Rect box = new Rect(0f, y, width, cardH);
                         bool hover = box.Contains(mouse);
                         DrawSurface(box, isActive ? s_cardActiveBoxStyle : (hover ? s_cardHoverBoxStyle : s_cardBoxStyle));
 
+                        Rect artRect = new Rect(pad, y + pad, artSz, artSz);
+                        DrawPortraitForCard(artRect, tw.CardId, Mathf.Round(7f * scale), GUI.color.a);
+
                         s_sectionStyle.normal.textColor = isActive ? ColTealBright : (tw.IsNewS15 ? ColSlateBlue : ColTextPrimary);
-                        GUI.Label(new Rect(pad, y + pad, titleW, h1), titleLine, s_sectionStyle);
+                        GUI.Label(new Rect(rightX, y + pad, titleW, h1), titleLine, s_sectionStyle);
 
                         Rect pr = new Rect(width - pad - pillW, y + pad, pillW, pillH);
                         DrawSurface(pr, isActive ? s_tierAStyle : s_metaPillStyle);
@@ -3845,13 +4419,13 @@ namespace SpeedMod
                         if (h2 > 0f)
                         {
                             s_bodyStyle.normal.textColor = ColTextBody;
-                            GUI.Label(new Rect(pad, cy, textW, h2), tw.TextRu, s_bodyStyle);
+                            GUI.Label(new Rect(rightX, cy, rightW, h2), tw.TextRu, s_bodyStyle);
                             cy += h2 + Mathf.Round(3f * scale);
                         }
                         if (h3 > 0f)
                         {
                             s_mutedStyle.normal.textColor = ColTextMuted;
-                            GUI.Label(new Rect(pad, cy, textW, h3), metaLine, s_mutedStyle);
+                            GUI.Label(new Rect(rightX, cy, rightW, h3), metaLine, s_mutedStyle);
                         }
 
                         if (hover && !string.IsNullOrEmpty(tw.TextRu))
@@ -3868,9 +4442,9 @@ namespace SpeedMod
 
             if (truncated)
             {
-                string note = ModEntry.Loc("Показаны топ-90 карт (полный поиск — в Справочнике БГ лаунчера).", "Showing top 90 cards (use Launcher BG Reference for full search).");
-                float nh = s_mutedStyle.CalcHeight(new GUIContent(note), textW) + 6f;
-                if (!measureOnly && y + nh >= -2f && y <= viewH + 2f)
+                string note = ModEntry.Loc("Показаны первые 300 карт (полный поиск — в Справочнике БГ лаунчера).", "Showing first 300 cards (use Launcher BG Reference for full search).");
+                float nh = MeasureHeight(s_mutedStyle, note, textW) + 6f;
+                if (!measureOnly && IsRowInViewport(y, nh, viewH, scale))
                 {
                     s_mutedStyle.normal.textColor = ColTextMuted;
                     GUI.Label(new Rect(pad, y, textW, nh), note, s_mutedStyle);
@@ -3890,18 +4464,59 @@ namespace SpeedMod
             return y - startY;
         }
 
+        private static List<BgHeroEntry> GetSortedHeroes()
+        {
+            BgDatabase db = BgDataStore.Db;
+            if (db == null || db.Heroes == null)
+            {
+                s_sortedHeroes.Clear();
+                return s_sortedHeroes;
+            }
+
+            int raceHash = 17;
+            for (int i = 0; i < BgGameTracker.LobbyRaces.Count; i++)
+            {
+                raceHash = raceHash * 31 + BgGameTracker.LobbyRaces[i];
+            }
+
+            if (object.ReferenceEquals(s_sortedHeroesDb, db) && s_sortedHeroesRaceHash == raceHash && s_sortedHeroes.Count == db.Heroes.Count)
+            {
+                return s_sortedHeroes;
+            }
+
+            s_sortedHeroesDb = db;
+            s_sortedHeroesRaceHash = raceHash;
+            s_sortedHeroes.Clear();
+            s_sortedHeroes.AddRange(db.Heroes);
+            s_sortedHeroes.Sort(CompareHeroesByLobbyPlacement);
+            return s_sortedHeroes;
+        }
+
+        private static int CompareHeroesByLobbyPlacement(BgHeroEntry a, BgHeroEntry b)
+        {
+            float pa = a != null ? BgDataStore.ComputeAdjustedPlacement(a, BgGameTracker.LobbyRaces) : 0f;
+            float pb = b != null ? BgDataStore.ComputeAdjustedPlacement(b, BgGameTracker.LobbyRaces) : 0f;
+            if (pa <= 0f) pa = 99f;
+            if (pb <= 0f) pb = 99f;
+            int cmp = pa.CompareTo(pb);
+            if (cmp != 0) return cmp;
+            string na = a != null && a.NameRu != null ? a.NameRu : string.Empty;
+            string nb = b != null && b.NameRu != null ? b.NameRu : string.Empty;
+            return string.Compare(na, nb, StringComparison.OrdinalIgnoreCase);
+        }
+
         private static float RenderHeroAndAnomaly(float width, float scale, Vector2 mouse, float startY, Rect viewportScreenRect, bool measureOnly)
         {
             float y = startY;
             float pad = Mathf.Round(10f * scale);
             float viewH = viewportScreenRect.height;
-            float textW = Math.Max(40f, width - pad * 2f);
             s_sectionStyle.fontSize = Mathf.RoundToInt(12f * scale);
             s_bodyStyle.fontSize = Mathf.RoundToInt(10.5f * scale);
-            s_mutedStyle.fontSize = Mathf.RoundToInt(10f * scale);
+            s_mutedStyle.fontSize = Mathf.RoundToInt(9.5f * scale);
 
             BgHeroEntry hero = BgDataStore.FindHero(BgGameTracker.LocalHeroCardId);
 
+            // 1. Active match hero card (with 42px portrait + optional Buddy mini-portrait)
             if (hero != null)
             {
                 float adj = BgDataStore.ComputeAdjustedPlacement(hero, BgGameTracker.LobbyRaces);
@@ -3911,25 +4526,51 @@ namespace SpeedMod
                     (!string.IsNullOrEmpty(hero.CurveName) ? (ModEntry.Loc("\nКривая: ", "\nCurve: ") + hero.CurveName) : "") +
                     (!string.IsNullOrEmpty(hero.Tip) ? (ModEntry.Loc("\nСовет: ", "\nTip: ") + hero.Tip) : "");
 
+                float heroArtSz = Mathf.Round(42f * scale);
+                float artGap = Mathf.Round(10f * scale);
+                float rightX = pad + heroArtSz + artGap;
+                float rightW = Math.Max(40f, width - rightX - pad);
                 float badgeW = Mathf.Round(28f * scale);
                 float badgeH = Mathf.Round(19f * scale);
-                float titleW = Math.Max(40f, textW - badgeW - Mathf.Round(8f * scale));
-                float h1 = s_sectionStyle.CalcHeight(new GUIContent(hero.NameRu), titleW);
-                float h2 = s_bodyStyle.CalcHeight(new GUIContent(info), textW);
-                float cardH = pad * 2f + Math.Max(h1, badgeH) + h2 + Mathf.Round(6f * scale);
+                float titleW = Math.Max(40f, rightW - badgeW - Mathf.Round(6f * scale));
+                float h1 = MeasureHeight(s_sectionStyle, hero.NameRu, titleW);
+                float h2 = MeasureHeight(s_bodyStyle, info, rightW);
+                bool hasBuddy = hero.BuddyDbfId > 0;
+                float buddyRowH = hasBuddy ? Mathf.Round(30f * scale) : 0f;
+                float topH = Math.Max(heroArtSz, Math.Max(h1, badgeH) + Mathf.Round(4f * scale) + h2);
+                float cardH = pad * 2f + topH + (hasBuddy ? (Mathf.Round(7f * scale) + buddyRowH) : 0f);
 
-                if (!measureOnly && y + cardH >= -2f && y <= viewH + 2f)
+                if (!measureOnly && IsRowInViewport(y, cardH, viewH, scale))
                 {
                     Rect box = new Rect(0f, y, width, cardH);
                     bool hover = box.Contains(mouse);
-                    DrawSurface(box, hover ? s_cardHoverBoxStyle : s_cardBoxStyle);
+                    DrawSurface(box, hover ? s_cardHoverBoxStyle : s_cardActiveBoxStyle);
+
+                    string localCid = !string.IsNullOrEmpty(BgGameTracker.LocalHeroCardId) ? BgGameTracker.LocalHeroCardId : hero.CardId;
+                    Rect artRect = new Rect(pad, y + pad, heroArtSz, heroArtSz);
+                    DrawPortraitForCard(artRect, localCid, Mathf.Round(8f * scale), GUI.color.a);
 
                     s_sectionStyle.normal.textColor = ColTextPrimary;
-                    GUI.Label(new Rect(pad, y + pad, titleW, h1), hero.NameRu, s_sectionStyle);
+                    GUI.Label(new Rect(rightX, y + pad, titleW, h1), hero.NameRu, s_sectionStyle);
                     DrawTierPill(new Rect(width - pad - badgeW, y + pad, badgeW, badgeH), tierStr, scale);
 
                     s_bodyStyle.normal.textColor = ColTextBody;
-                    GUI.Label(new Rect(pad, y + pad + Math.Max(h1, badgeH) + Mathf.Round(4f * scale), textW, h2), info, s_bodyStyle);
+                    GUI.Label(new Rect(rightX, y + pad + Math.Max(h1, badgeH) + Mathf.Round(4f * scale), rightW, h2), info, s_bodyStyle);
+
+                    if (hasBuddy)
+                    {
+                        float by = y + pad + topH + Mathf.Round(4f * scale);
+                        GUI.DrawTexture(new Rect(pad, by, width - pad * 2f, 1f), s_hairlineTex);
+                        by += Mathf.Round(5f * scale);
+                        float bSz = Mathf.Round(24f * scale);
+                        string buddyCid = BgDataStore.ResolveCardId(hero.BuddyDbfId);
+                        string buddyName = BgDataStore.ResolveCardName(hero.BuddyDbfId);
+                        Rect bPr = new Rect(pad, by, bSz, bSz);
+                        DrawPortraitForCard(bPr, buddyCid, Mathf.Round(6f * scale), GUI.color.a);
+                        s_mutedStyle.normal.textColor = ColChampagneBright;
+                        GUI.Label(new Rect(bPr.xMax + Mathf.Round(8f * scale), by + Mathf.Round(4f * scale), Math.Max(40f, width - pad - bPr.xMax - Mathf.Round(8f * scale)), bSz),
+                            ModEntry.Loc("Компаньон: ", "Buddy: ") + buddyName, s_mutedStyle);
+                    }
 
                     if (hover)
                     {
@@ -3938,16 +4579,8 @@ namespace SpeedMod
                 }
                 y += cardH + Mathf.Round(8f * scale);
             }
-            else
-            {
-                if (!measureOnly)
-                {
-                    s_mutedStyle.normal.textColor = ColTextMuted;
-                    GUI.Label(new Rect(0f, y, width, 24f), ModEntry.Loc("Герой определится после начала матча.", "Hero info will appear after match starts."), s_mutedStyle);
-                }
-                y += 28f;
-            }
 
+            // 2. Active Anomaly card (with 38px rounded portrait on left)
             BgAnomalyEntry anom = null;
             if (!string.IsNullOrEmpty(BgGameTracker.AnomalyCardId))
             {
@@ -3957,18 +4590,27 @@ namespace SpeedMod
             {
                 string atitle = ModEntry.Loc("Аномалия · ", "Anomaly · ") + anom.NameRu;
                 string ainfo = anom.TextRu + (!string.IsNullOrEmpty(anom.Tip) ? (ModEntry.Loc("\n\nСовет: ", "\n\nTip: ") + anom.Tip) : "");
-                float h1 = s_sectionStyle.CalcHeight(new GUIContent(atitle), textW);
-                float h2 = s_bodyStyle.CalcHeight(new GUIContent(ainfo), textW);
-                float cardH = pad * 2f + h1 + h2 + Mathf.Round(6f * scale);
-                if (!measureOnly && y + cardH >= -2f && y <= viewH + 2f)
+                float anomSz = Mathf.Round(38f * scale);
+                float artGap = Mathf.Round(9f * scale);
+                float rightX = pad + anomSz + artGap;
+                float rightW = Math.Max(40f, width - rightX - pad);
+                float h1 = MeasureHeight(s_sectionStyle, atitle, rightW);
+                float h2 = MeasureHeight(s_bodyStyle, ainfo, rightW);
+                float cardH = pad * 2f + Math.Max(anomSz, h1 + Mathf.Round(4f * scale) + h2);
+                if (!measureOnly && IsRowInViewport(y, cardH, viewH, scale))
                 {
                     Rect box = new Rect(0f, y, width, cardH);
                     bool hover = box.Contains(mouse);
                     DrawSurface(box, hover ? s_cardHoverBoxStyle : s_cardActiveBoxStyle);
+
+                    string anomCid = !string.IsNullOrEmpty(anom.CardId) ? anom.CardId : BgGameTracker.AnomalyCardId;
+                    Rect anomPr = new Rect(pad, y + pad, anomSz, anomSz);
+                    DrawPortraitForCard(anomPr, anomCid, Mathf.Round(7f * scale), GUI.color.a);
+
                     s_sectionStyle.normal.textColor = ColTealBright;
-                    GUI.Label(new Rect(pad, y + pad, textW, h1), atitle, s_sectionStyle);
+                    GUI.Label(new Rect(rightX, y + pad, rightW, h1), atitle, s_sectionStyle);
                     s_bodyStyle.normal.textColor = ColTextBody;
-                    GUI.Label(new Rect(pad, y + pad + h1 + Mathf.Round(4f * scale), textW, h2), ainfo, s_bodyStyle);
+                    GUI.Label(new Rect(rightX, y + pad + h1 + Mathf.Round(4f * scale), rightW, h2), ainfo, s_bodyStyle);
                     if (hover)
                     {
                         SetHoverTooltip(atitle + "\n\n" + ainfo, LocalToScreenRect(box, viewportScreenRect));
@@ -3976,6 +4618,112 @@ namespace SpeedMod
                 }
                 y += cardH + Mathf.Round(8f * scale);
             }
+
+            // 3. Full BG Hero Tier List (all ~125 heroes with rounded hero portraits & viewport culling)
+            List<BgHeroEntry> heroes = GetSortedHeroes();
+            if (heroes.Count > 0)
+            {
+                float secH = Mathf.Round(20f * scale);
+                if (!measureOnly && IsRowInViewport(y, secH, viewH, scale))
+                {
+                    string secTitle = BgGameTracker.LobbyRaces.Count > 0
+                        ? (ModEntry.Loc("Тир-лист героев под лобби (", "Lobby Hero Tier List (") + heroes.Count.ToString(CultureInfo.InvariantCulture) + ")")
+                        : (ModEntry.Loc("Тир-лист героев (", "Hero Tier List (") + heroes.Count.ToString(CultureInfo.InvariantCulture) + ")");
+                    s_sectionStyle.fontSize = Mathf.RoundToInt(11f * scale);
+                    s_sectionStyle.normal.textColor = ColChampagneBright;
+                    GUI.Label(new Rect(Mathf.Round(2f * scale), y, width - Mathf.Round(4f * scale), secH), secTitle, s_sectionStyle);
+                }
+                y += secH + Mathf.Round(5f * scale);
+
+                float rowArtSz = Mathf.Round(38f * scale);
+                float rowPad = Mathf.Round(8f * scale);
+                float rowH = rowPad * 2f + rowArtSz;
+                float badgeW = Mathf.Round(26f * scale);
+                float badgeH = Mathf.Round(18f * scale);
+                float rowRightX = rowPad + rowArtSz + Mathf.Round(9f * scale);
+                float rowRightW = Math.Max(40f, width - rowRightX - rowPad);
+                float rowTitleW = Math.Max(40f, rowRightW - badgeW - Mathf.Round(6f * scale));
+
+                s_sectionStyle.fontSize = Mathf.RoundToInt(11.5f * scale);
+                s_mutedStyle.fontSize = Mathf.RoundToInt(9.5f * scale);
+
+                for (int i = 0; i < heroes.Count; i++)
+                {
+                    BgHeroEntry h = heroes[i];
+                    if (!measureOnly && IsRowInViewport(y, rowH, viewH, scale))
+                    {
+                        bool isLocalHero = hero != null && string.Equals(h.CardId, hero.CardId, StringComparison.OrdinalIgnoreCase);
+                        Rect box = new Rect(0f, y, width, rowH);
+                        bool hover = box.Contains(mouse);
+                        DrawSurface(box, isLocalHero ? s_cardActiveBoxStyle : (hover ? s_cardHoverBoxStyle : s_cardBoxStyle));
+
+                        Rect pr = new Rect(rowPad, y + rowPad, rowArtSz, rowArtSz);
+                        DrawPortraitForCard(pr, h.CardId, Mathf.Round(7f * scale), GUI.color.a);
+
+                        string tStr = !string.IsNullOrEmpty(h.Tier) ? h.Tier : "?";
+                        DrawTierPill(new Rect(width - rowPad - badgeW, y + rowPad, badgeW, badgeH), tStr, scale);
+
+                        bool prevSecWrap = s_sectionStyle.wordWrap;
+                        TextClipping prevSecClip = s_sectionStyle.clipping;
+                        s_sectionStyle.wordWrap = false;
+                        s_sectionStyle.clipping = TextClipping.Clip;
+                        s_sectionStyle.normal.textColor = isLocalHero ? ColTealBright : ColTextPrimary;
+                        GUI.Label(new Rect(rowRightX, y + rowPad - 1f, rowTitleW, Mathf.Round(18f * scale)), h.NameRu, s_sectionStyle);
+                        s_sectionStyle.wordWrap = prevSecWrap;
+                        s_sectionStyle.clipping = prevSecClip;
+
+                        float adj = BgDataStore.ComputeAdjustedPlacement(h, BgGameTracker.LobbyRaces);
+                        StringBuilder statSb = new StringBuilder();
+                        if (adj > 0f)
+                        {
+                            statSb.Append(ModEntry.Loc("Ср. ", "Avg ")).Append(adj.ToString("0.00", CultureInfo.InvariantCulture));
+                        }
+                        if (h.PickRate > 0f)
+                        {
+                            if (statSb.Length > 0) statSb.Append(" · ");
+                            statSb.Append(ModEntry.Loc("Пик ", "Pick "))
+                                  .Append((h.PickRate * 100f).ToString("0", CultureInfo.InvariantCulture))
+                                  .Append("%");
+                        }
+                        if (h.Armor > 0)
+                        {
+                            if (statSb.Length > 0) statSb.Append(" · ");
+                            statSb.Append(ModEntry.Loc("Бр. ", "Arm ")).Append(h.Armor.ToString(CultureInfo.InvariantCulture));
+                        }
+                        if (!string.IsNullOrEmpty(h.CurveName))
+                        {
+                            if (statSb.Length > 0) statSb.Append(" · ");
+                            statSb.Append(h.CurveName);
+                        }
+
+                        bool prevMutWrap = s_mutedStyle.wordWrap;
+                        TextClipping prevMutClip = s_mutedStyle.clipping;
+                        s_mutedStyle.wordWrap = false;
+                        s_mutedStyle.clipping = TextClipping.Clip;
+                        s_mutedStyle.normal.textColor = adj > 0f && adj <= 4.10f ? ColChampagneBright : ColTextMuted;
+                        GUI.Label(new Rect(rowRightX, y + rowPad + Mathf.Round(20f * scale), rowRightW, Mathf.Round(18f * scale)), statSb.ToString(), s_mutedStyle);
+                        s_mutedStyle.wordWrap = prevMutWrap;
+                        s_mutedStyle.clipping = prevMutClip;
+
+                        if (hover)
+                        {
+                            SetHoverTooltip(BuildHeroTooltip(h, adj, false), LocalToScreenRect(box, viewportScreenRect));
+                        }
+                    }
+
+                    y += rowH + Mathf.Round(5f * scale);
+                }
+            }
+            else if (hero == null && anom == null)
+            {
+                if (!measureOnly)
+                {
+                    s_mutedStyle.normal.textColor = ColTextMuted;
+                    GUI.Label(new Rect(0f, y, width, 24f), ModEntry.Loc("Герой определится после начала матча.", "Hero info will appear after match starts."), s_mutedStyle);
+                }
+                y += 28f;
+            }
+
             return y - startY;
         }
 
@@ -4010,18 +4758,22 @@ namespace SpeedMod
                 }
             }
 
-            float rowH = Mathf.Round(26f * scale);
+            float rowH = Mathf.Round(34f * scale);
+            float heroArtSz = Mathf.Round(26f * scale);
             for (int i = 0; i < BgGameTracker.Players.Count; i++)
             {
                 BgOpponentInfo p = BgGameTracker.Players[i];
                 bool selected = (p.PlayerId == s_selectedPlayerId);
                 bool hasSnap = BgGameTracker.OpponentBoards.ContainsKey(p.PlayerId);
 
-                if (!measureOnly && y + rowH >= -2f && y <= viewH + 2f)
+                if (!measureOnly && IsRowInViewport(y, rowH, viewH, scale))
                 {
                     Rect row = new Rect(0f, y, width, rowH);
                     bool hover = row.Contains(mouse);
                     DrawSurface(row, selected ? s_cardActiveBoxStyle : (hover ? s_cardHoverBoxStyle : s_cardBoxStyle));
+
+                    Rect heroPr = new Rect(Mathf.Round(5f * scale), y + Mathf.Round((rowH - heroArtSz) * 0.5f), heroArtSz, heroArtSz);
+                    DrawPortraitForCard(heroPr, p.HeroCardId, Mathf.Round(6f * scale), GUI.color.a);
 
                     string memTag = string.Empty;
                     if (BgGameTracker.LastCombat != null && !p.IsLocalPlayer &&
@@ -4049,10 +4801,11 @@ namespace SpeedMod
                         (p.IsNextOpponent ? ModEntry.Loc(" · СЛЕД.", " · NEXT") : (p.IsLocalPlayer ? ModEntry.Loc(" · ВЫ", " · YOU") : "")) +
                         (hasSnap ? ModEntry.Loc(" · стол", " · board") : "") + memTag;
 
+                    float textX = heroPr.xMax + Mathf.Round(8f * scale);
                     s_bodyStyle.normal.textColor = p.IsNextOpponent
                         ? ColChampagneBright
                         : (p.IsLocalPlayer ? ColTealBright : ColTextPrimary);
-                    GUI.Label(new Rect(pad, y + Mathf.Round(4f * scale), width - pad * 2f, rowH - Mathf.Round(8f * scale)), line, s_bodyStyle);
+                    GUI.Label(new Rect(textX, y + Mathf.Round(8f * scale), Math.Max(40f, width - textX - pad), rowH - Mathf.Round(10f * scale)), line, s_bodyStyle);
 
                     if (Event.current != null && Event.current.type == EventType.MouseUp && Event.current.button == 0 && hover)
                     {
@@ -4068,27 +4821,47 @@ namespace SpeedMod
             BgOpponentBoardSnapshot snap;
             if (s_selectedPlayerId > 0 && BgGameTracker.OpponentBoards.TryGetValue(s_selectedPlayerId, out snap))
             {
-                string hdr = ModEntry.Loc("Последний известный стол · Ход ", "Last seen board · Turn ") + snap.TurnSeen.ToString(CultureInfo.InvariantCulture);
+                BgOpponentInfo selOpp = null;
+                for (int i = 0; i < BgGameTracker.Players.Count; i++)
+                {
+                    if (BgGameTracker.Players[i].PlayerId == s_selectedPlayerId)
+                    {
+                        selOpp = BgGameTracker.Players[i];
+                        break;
+                    }
+                }
+                string hdr = (selOpp != null && !string.IsNullOrEmpty(selOpp.HeroNameRu) ? (selOpp.HeroNameRu + " · ") : "") +
+                    ModEntry.Loc("Стол · Ход ", "Board · Turn ") + snap.TurnSeen.ToString(CultureInfo.InvariantCulture);
                 int cols = 4;
                 float gap = Mathf.Round(6f * scale);
                 float cW = Mathf.Floor((width - pad * 2f - gap * (cols - 1)) / cols);
                 float cH = Mathf.Round(108f * scale);
                 int rows = Math.Max(1, (snap.Minions.Count + cols - 1) / cols);
-                float headerH = Mathf.Round(22f * scale);
-                float cardH = pad * 2f + headerH + rows * cH + (rows - 1) * gap;
+                float headerH = Mathf.Round(28f * scale);
+                float cardH = pad * 2f + headerH + Mathf.Round(4f * scale) + rows * cH + (rows - 1) * gap;
 
-                if (!measureOnly && y + cardH >= -2f && y <= viewH + 2f)
+                if (!measureOnly && IsRowInViewport(y, cardH, viewH, scale))
                 {
                     DrawSurface(new Rect(0f, y, width, cardH), s_cardBoxStyle);
+                    float hdrTextX = pad;
+                    if (selOpp != null && !string.IsNullOrEmpty(selOpp.HeroCardId))
+                    {
+                        float hdrArtSz = Mathf.Round(24f * scale);
+                        Rect hdrPr = new Rect(pad, y + pad, hdrArtSz, hdrArtSz);
+                        DrawPortraitForCard(hdrPr, selOpp.HeroCardId, Mathf.Round(6f * scale), GUI.color.a);
+                        hdrTextX = hdrPr.xMax + Mathf.Round(8f * scale);
+                    }
                     s_sectionStyle.normal.textColor = ColChampagneBright;
-                    GUI.Label(new Rect(pad, y + pad, width - pad * 2f, headerH), hdr, s_sectionStyle);
+                    GUI.Label(new Rect(hdrTextX, y + pad + Mathf.Round(3f * scale), Math.Max(40f, width - hdrTextX - pad), headerH), hdr, s_sectionStyle);
 
-                    float baseY = y + pad + headerH;
+                    float baseY = y + pad + headerH + Mathf.Round(4f * scale);
                     for (int m = 0; m < snap.Minions.Count; m++)
                     {
                         int col = m % cols;
                         int rowIdx = m / cols;
-                        Rect mr = new Rect(pad + col * (cW + gap), baseY + rowIdx * (cH + gap), cW, cH);
+                        float mrY = baseY + rowIdx * (cH + gap);
+                        if (!IsRowInViewport(mrY, cH, viewH, scale)) continue;
+                        Rect mr = new Rect(pad + col * (cW + gap), mrY, cW, cH);
                         DrawMinionPortraitCard(mr, snap.Minions[m], scale, mouse, viewportScreenRect);
                     }
                 }
@@ -4129,7 +4902,7 @@ namespace SpeedMod
             float cardW = Mathf.Round(90f * scale);
             float cardH = Mathf.Round(114f * scale);
             float gap = Mathf.Round(7f * scale);
-            float headerH = Mathf.Round(36f * scale);
+            float headerH = Mathf.Round(42f * scale);
 
             float contentW = cardCount > 0
                 ? Math.Max(Mathf.Round(360f * scale), cardCount * cardW + (cardCount - 1) * gap)
@@ -4152,10 +4925,17 @@ namespace SpeedMod
                 GUI.color = new Color(1f, 1f, 1f, alpha);
                 DrawSurface(box, s_panelBoxStyle);
 
-                // Clean Apple two-line header: "Opponent Board" + subtle metadata strip
+                // Clean Apple header: rounded hero portrait on left + title & subtle metadata strip
+                float heroArtSz = Mathf.Round(28f * scale);
+                Rect heroPr = new Rect(px + pad, py + Mathf.Round((headerH - heroArtSz) * 0.5f), heroArtSz, heroArtSz);
+                DrawPortraitForCard(heroPr, opp.HeroCardId, Mathf.Round(6f * scale), alpha);
+
+                float hdrTextX = heroPr.xMax + Mathf.Round(9f * scale);
+                float hdrTextW = Math.Max(80f, px + popupW - pad - hdrTextX);
+
                 s_titleStyle.fontSize = Mathf.RoundToInt(12f * scale);
                 s_titleStyle.normal.textColor = ColTextPrimary;
-                GUI.Label(new Rect(px + pad, py + Mathf.Round(5f * scale), popupW - pad * 2f, Mathf.Round(16f * scale)),
+                GUI.Label(new Rect(hdrTextX, py + Mathf.Round(6f * scale), hdrTextW, Mathf.Round(16f * scale)),
                     ModEntry.Loc("Стол соперника", "Opponent Board"), s_titleStyle);
 
                 string seenTxt = snap != null
@@ -4166,9 +4946,9 @@ namespace SpeedMod
                     " · " + opp.Hp.ToString(CultureInfo.InvariantCulture) + "+" + opp.Armor.ToString(CultureInfo.InvariantCulture) + " HP · " + seenTxt;
                 s_mutedStyle.fontSize = Mathf.RoundToInt(10f * scale);
                 s_mutedStyle.normal.textColor = ColTextMuted;
-                GUI.Label(new Rect(px + pad, py + Mathf.Round(21f * scale), popupW - pad * 2f, Mathf.Round(15f * scale)), metaLine, s_mutedStyle);
+                GUI.Label(new Rect(hdrTextX, py + Mathf.Round(22f * scale), hdrTextW, Mathf.Round(16f * scale)), metaLine, s_mutedStyle);
 
-                GUI.DrawTexture(new Rect(px + pad, py + headerH + Mathf.Round(2f * scale), popupW - pad * 2f, 1f), s_hairlineTex);
+                GUI.DrawTexture(new Rect(px + pad, py + headerH + Mathf.Round(1f * scale), popupW - pad * 2f, 1f), s_hairlineTex);
 
                 if (cardCount > 0)
                 {
@@ -4290,14 +5070,7 @@ namespace SpeedMod
             Rect artRect = new Rect(rect.x + inset, rect.y + inset, rect.width - inset * 2f, artH);
             Texture portrait = BgPortraitCache.GetTexture(mn.CardId);
             float cornerRad = Mathf.Round(6f * scale);
-            if (portrait != null)
-            {
-                DrawRoundedPortrait(artRect, portrait, cornerRad, GUI.color.a);
-            }
-            else
-            {
-                GUI.DrawTexture(artRect, s_portraitFallbackTex, ScaleMode.StretchToFill, true, 0f, new Color(1f, 1f, 1f, GUI.color.a), 0f, cornerRad);
-            }
+            DrawRoundedPortrait(artRect, portrait, cornerRad, GUI.color.a);
 
             // Sleek Apple rounded dark-frosted Atk / HP pills at bottom corners of portrait
             float pillW = Mathf.Round(Math.Max(22f * scale, artRect.width * 0.38f));
@@ -4371,10 +5144,39 @@ namespace SpeedMod
             return null;
         }
 
+        private static void DrawPortraitForCard(Rect rect, string cardId, float cornerRadius, float alpha)
+        {
+            Texture portrait = !string.IsNullOrEmpty(cardId) ? BgPortraitCache.GetTexture(cardId) : null;
+            DrawRoundedPortrait(rect, portrait, cornerRadius, alpha);
+        }
+
         private static void DrawRoundedPortrait(Rect rect, Texture portrait, float cornerRadius, float alpha)
         {
-            if (portrait == null || rect.width < 1f || rect.height < 1f) return;
-            GUI.DrawTexture(rect, portrait, ScaleMode.ScaleAndCrop, true, 0f, new Color(1f, 1f, 1f, alpha), 0f, cornerRadius);
+            if (rect.width < 1f || rect.height < 1f) return;
+            float rad = Math.Min(cornerRadius, Math.Min(rect.width, rect.height) * 0.45f);
+            if (portrait != null)
+            {
+                if (s_portraitFallbackTex != null)
+                {
+                    GUI.DrawTexture(rect, s_portraitFallbackTex, ScaleMode.StretchToFill, true, 0f, new Color(1f, 1f, 1f, alpha), 0f, rad);
+                }
+                GUI.DrawTexture(rect, portrait, ScaleMode.ScaleAndCrop, true, 0f, new Color(1f, 1f, 1f, alpha), 0f, rad);
+                if (s_portraitBorderTex != null)
+                {
+                    GUI.DrawTexture(rect, s_portraitBorderTex, ScaleMode.StretchToFill, true, 0f, new Color(1f, 1f, 1f, alpha), 1f, rad);
+                }
+            }
+            else
+            {
+                if (s_portraitPlaceholderTex != null)
+                {
+                    GUI.DrawTexture(rect, s_portraitPlaceholderTex, ScaleMode.StretchToFill, true, 0f, new Color(1f, 1f, 1f, alpha), 0f, rad);
+                }
+                if (s_portraitBorderTex != null)
+                {
+                    GUI.DrawTexture(rect, s_portraitBorderTex, ScaleMode.StretchToFill, true, 0f, new Color(1f, 1f, 1f, alpha * 0.72f), 1f, rad);
+                }
+            }
         }
 
         private static void DrawTierPill(Rect rect, string tier, float scale)
@@ -4647,7 +5449,7 @@ namespace SpeedMod
                 : (ModEntry.Loc("Записано матчей: ", "Matches recorded: ") + matches.Count.ToString(CultureInfo.InvariantCulture));
 
             float sumH = Mathf.Round(30f * scale);
-            if (!measureOnly && y + sumH >= -2f && y <= viewH + 2f)
+            if (!measureOnly && IsRowInViewport(y, sumH, viewH, scale))
             {
                 DrawSurface(new Rect(0f, y, width, sumH), s_calloutWarmBoxStyle);
                 s_sectionStyle.normal.textColor = ColChampagneBright;
@@ -4655,22 +5457,32 @@ namespace SpeedMod
             }
             y += sumH + Mathf.Round(7f * scale);
 
-            for (int i = 0; i < Math.Min(25, matches.Count); i++)
+            float artSz = Mathf.Round(34f * scale);
+            float artGap = Mathf.Round(9f * scale);
+            float rightX = pad + artSz + artGap;
+            float rightW = Math.Max(40f, width - rightX - pad);
+            float pillW = Mathf.Round(28f * scale);
+            float pillH = Mathf.Round(18f * scale);
+            float titleW = Math.Max(40f, rightW - pillW - Mathf.Round(7f * scale));
+
+            for (int i = 0; i < matches.Count; i++)
             {
                 BgMatchRecord r = matches[i];
                 string placeTag = r.Placement > 0 ? ("#" + r.Placement.ToString(CultureInfo.InvariantCulture)) : "—";
                 string hLine = r.HeroName + " · " + r.Turns.ToString(CultureInfo.InvariantCulture) + ModEntry.Loc(" х. · ", "t · ") + r.DateUtc;
                 string bLine = (r.FinalBoard != null && r.FinalBoard.Count > 0) ? string.Join(", ", r.FinalBoard.ToArray()) : string.Empty;
-                float pillW = Mathf.Round(28f * scale);
-                float pillH = Mathf.Round(18f * scale);
-                float titleW = Math.Max(40f, textW - pillW - Mathf.Round(8f * scale));
-                float h1 = s_bodyStyle.CalcHeight(new GUIContent(hLine), titleW);
-                float h2 = bLine.Length > 0 ? s_mutedStyle.CalcHeight(new GUIContent(bLine), textW) : 0f;
-                float cardH = pad * 2f + Math.Max(h1, pillH) + h2 + Mathf.Round(4f * scale);
-                if (!measureOnly && y + cardH >= -2f && y <= viewH + 2f)
+                float h1 = MeasureHeight(s_bodyStyle, hLine, titleW);
+                float h2 = bLine.Length > 0 ? MeasureHeight(s_mutedStyle, bLine, rightW) : 0f;
+                float contentH = Math.Max(h1, pillH) + (h2 > 0f ? (Mathf.Round(3f * scale) + h2) : 0f);
+                float cardH = pad * 2f + Math.Max(artSz, contentH) + Mathf.Round(2f * scale);
+                if (!measureOnly && IsRowInViewport(y, cardH, viewH, scale))
                 {
                     DrawSurface(new Rect(0f, y, width, cardH), s_cardBoxStyle);
-                    Rect pr = new Rect(pad, y + pad, pillW, pillH);
+
+                    Rect heroPr = new Rect(pad, y + pad, artSz, artSz);
+                    DrawPortraitForCard(heroPr, r.HeroCardId, Mathf.Round(7f * scale), GUI.color.a);
+
+                    Rect pr = new Rect(rightX, y + pad, pillW, pillH);
                     GUIStyle pStyle = r.Placement == 1 ? s_tierSStyle : (r.Placement > 0 && r.Placement <= 4 ? s_tierAStyle : s_tierCStyle);
                     Color pCol = r.Placement == 1 ? ColChampagneBright : (r.Placement > 0 && r.Placement <= 4 ? ColTealBright : ColTextMuted);
                     DrawSurface(pr, pStyle);
@@ -4680,11 +5492,11 @@ namespace SpeedMod
                     GUI.Label(pr, placeTag, s_badgeStyle);
 
                     s_bodyStyle.normal.textColor = ColTextPrimary;
-                    GUI.Label(new Rect(pad + pillW + Mathf.Round(8f * scale), y + pad, titleW, h1), hLine, s_bodyStyle);
+                    GUI.Label(new Rect(rightX + pillW + Mathf.Round(7f * scale), y + pad, titleW, h1), hLine, s_bodyStyle);
                     if (h2 > 0f)
                     {
                         s_mutedStyle.normal.textColor = ColTextMuted;
-                        GUI.Label(new Rect(pad, y + pad + Math.Max(h1, pillH) + Mathf.Round(3f * scale), textW, h2), bLine, s_mutedStyle);
+                        GUI.Label(new Rect(rightX, y + pad + Math.Max(h1, pillH) + Mathf.Round(3f * scale), rightW, h2), bLine, s_mutedStyle);
                     }
                 }
                 y += cardH + Mathf.Round(5f * scale);
@@ -4736,6 +5548,10 @@ namespace SpeedMod
             if (s_emptyContent == null)
             {
                 s_emptyContent = new GUIContent();
+            }
+            if (s_measureContent == null)
+            {
+                s_measureContent = new GUIContent();
             }
 
             if (!s_assetsReady)
@@ -4949,6 +5765,8 @@ namespace SpeedMod
 
                 s_hairlineTex = MakeSolidTex(new Color(1f, 1f, 1f, 0.085f));
                 s_portraitFallbackTex = MakeSolidTex(new Color(0.14f, 0.14f, 0.16f, 0.95f));
+                s_portraitPlaceholderTex = MakeSolidTex(new Color(0.115f, 0.115f, 0.132f, 0.88f));
+                s_portraitBorderTex = MakeSolidTex(new Color(1f, 1f, 1f, 0.24f));
                 s_dotTex = MakeCircleTex(16);
             }
 
