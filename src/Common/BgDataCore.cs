@@ -4,8 +4,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace SpeedModCore
 {
@@ -111,6 +113,7 @@ namespace SpeedModCore
         public List<BgCardRef> CardRefs = new List<BgCardRef>();
         public List<BgTimewarpEntry> Timewarped = new List<BgTimewarpEntry>();
         public List<BgAnomalyEntry> Anomalies = new List<BgAnomalyEntry>();
+        public Dictionary<string, string> TranslationCache = new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
     public sealed class BgMatchRecord
@@ -145,6 +148,39 @@ namespace SpeedModCore
         private const string UrlHsReplayComps = "https://hsreplay.net/api/v1/battlegrounds/comp_guides/";
         private const string UrlHsReplayHeroes = "https://hsreplay.net/api/v1/battlegrounds/hero_guides/";
         private const string UrlHsReplayAnomalies = "https://hsreplay.net/api/v1/battlegrounds/anomaly_guides/";
+        private const string UrlGoogleTranslateGtx = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ru&dt=t&q=";
+        private const string UrlMyMemoryTranslate = "https://api.mymemory.translated.net/get?langpair=en|ru&q=";
+        private const string TranslateUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+        private const int TranslateTimeoutMs = 6000;
+        private const int GoogleMaxChunkChars = 1400;
+        private const int MyMemoryMaxChunkChars = 450;
+        private const int MaxConsecutiveTranslateFailures = 4;
+
+        private static int s_translationNetworkCalls;
+        private static int s_translationCacheHits;
+
+        public static int TranslationNetworkCalls
+        {
+            get { return s_translationNetworkCalls; }
+        }
+
+        public static int TranslationCacheHits
+        {
+            get { return s_translationCacheHits; }
+        }
+
+        public static void ResetTranslationStats()
+        {
+            s_translationNetworkCalls = 0;
+            s_translationCacheHits = 0;
+        }
+
+        public static bool IsRussianLocale(string locale)
+        {
+            if (string.IsNullOrEmpty(locale)) return false;
+            string s = locale.Trim().ToLowerInvariant();
+            return s == "ru" || s == "ruru" || s == "ru-ru" || s == "ru_ru" || s == "russian";
+        }
 
         public static string GetCacheBgDataPath()
         {
@@ -227,6 +263,7 @@ namespace SpeedModCore
             db.UpdatedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
             db.Locale = locale;
             db.SeasonLabel = Loc.T("Искажённая Империя (S15)", "Warped Empire (S15)");
+            db.TranslationCache = LoadExistingTranslationCache(gamePath);
 
             Dictionary<int, Dictionary<string, object>> cardByDbf = new Dictionary<int, Dictionary<string, object>>();
             Dictionary<string, Dictionary<string, object>> cardById = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
@@ -495,7 +532,7 @@ namespace SpeedModCore
 
             FetchAndMergeFirestoneCompStats(db.Comps, 25000, write);
 
-            report(82);
+            report(78);
             string hsHeroGuides = TryHttpGet(UrlHsReplayHeroes, 12000, write, "HSReplay hero_guides");
             if (!string.IsNullOrEmpty(hsHeroGuides))
             {
@@ -508,7 +545,7 @@ namespace SpeedModCore
                 MergeHsReplayAnomalyGuides(hsAnomalyGuides, anomalyByDbf, nameRuByDbf);
             }
 
-            report(90);
+            report(84);
             write(Loc.T("Загрузка статистики карт и Хрономальной таверны (Firestone)...", "Downloading card & Timewarped stats (Firestone)..."));
             string cardStatsJson = TryHttpGet(UrlFirestoneCardStats, 15000, write, "Firestone card-stats");
             if (!string.IsNullOrEmpty(cardStatsJson))
@@ -552,7 +589,13 @@ namespace SpeedModCore
                 return tc != 0 ? tc : string.Compare(a.NameRu, b.NameRu, StringComparison.OrdinalIgnoreCase);
             });
 
-            report(95);
+            if (IsRussianLocale(locale))
+            {
+                report(86);
+                TranslateDatabaseGuides(db, locale, write, report, 86, 95);
+            }
+
+            report(96);
             string serialized = SerializeDatabase(db);
             string cachePath = GetCacheBgDataPath();
             WriteAtomicText(cachePath, serialized);
@@ -598,6 +641,16 @@ namespace SpeedModCore
                 }
             }
             if (path == null)
+            {
+                return null;
+            }
+
+            return LoadDatabaseFromFile(path);
+        }
+
+        public static BgDatabase LoadDatabaseFromFile(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
                 return null;
             }
@@ -759,6 +812,19 @@ namespace SpeedModCore
                         an.TextRu = MiniJson.GetStr(d, "TextRu");
                         an.Tip = MiniJson.GetStr(d, "Tip");
                         db.Anomalies.Add(an);
+                    }
+                }
+
+                Dictionary<string, object> tcache = MiniJson.GetDict(root, "TranslationCache");
+                if (tcache != null)
+                {
+                    foreach (KeyValuePair<string, object> kv in tcache)
+                    {
+                        string val = kv.Value as string;
+                        if (!string.IsNullOrEmpty(kv.Key) && !string.IsNullOrEmpty(val))
+                        {
+                            db.TranslationCache[kv.Key] = val;
+                        }
                     }
                 }
 
@@ -1449,9 +1515,888 @@ namespace SpeedModCore
             return res;
         }
 
+        // ------------------------------------------------------------------ Free RU auto-translation & hash cache
+
+        private sealed class GlossaryRule
+        {
+            public readonly Regex Pattern;
+            public readonly string RuLower;
+
+            public GlossaryRule(string pattern, string ruLower)
+            {
+                Pattern = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                RuLower = ruLower;
+            }
+        }
+
+        private static readonly Regex s_maskTokenRx = new Regex(@"«[^»]+»|\[\[[^\]]+\]\]", RegexOptions.CultureInvariant);
+        private static readonly Regex s_restoreTokenRx = new Regex(@"\[\s*[CcСс]\s*(\d+)\s*\]", RegexOptions.CultureInvariant);
+        private static readonly Regex s_placeholderStripRx = new Regex(@"\[\s*[Cc]\s*\d+\s*\]", RegexOptions.CultureInvariant);
+        private static readonly Regex s_htmlNumericEntityRx = new Regex(@"&#(?:x([0-9a-fA-F]+)|(\d+));", RegexOptions.CultureInvariant);
+
+        private static readonly GlossaryRule[] s_bgGlossaryRules = new GlossaryRule[]
+        {
+            // Untranslated English Battlegrounds terms (plural / longer forms first)
+            new GlossaryRule(@"\bdeathrattles\b", "предсмертные хрипы"),
+            new GlossaryRule(@"\bdeathrattle\b", "предсмертный хрип"),
+            new GlossaryRule(@"\breborns\b", "перерождения"),
+            new GlossaryRule(@"\breborn\b", "перерождение"),
+            new GlossaryRule(@"\bdivine\s+shields\b", "божественные щиты"),
+            new GlossaryRule(@"\bdivine\s+shield\b", "божественный щит"),
+            new GlossaryRule(@"\btaunts\b", "провокации"),
+            new GlossaryRule(@"\btaunt\b", "провокация"),
+            new GlossaryRule(@"\bavenge\b", "месть"),
+            new GlossaryRule(@"\bbattlecries\b", "боевые кличи"),
+            new GlossaryRule(@"\bbattlecry\b", "боевой клич"),
+            new GlossaryRule(@"\bblood\s+gems\b", "кровавые самоцветы"),
+            new GlossaryRule(@"\bblood\s+gem\b", "кровавый самоцвет"),
+            new GlossaryRule(@"\btavern\s+tiers\b", "уровни таверны"),
+            new GlossaryRule(@"\btavern\s+tier\b", "уровень таверны"),
+            new GlossaryRule(@"\bspellcrafts\b", "чародейства"),
+            new GlossaryRule(@"\bspellcraft\b", "чародейство"),
+            new GlossaryRule(@"\bmagnetiz(?:e|ed|ing)\b", "магнетизм"),
+            new GlossaryRule(@"\bmagnetic\b", "магнетизм"),
+            new GlossaryRule(@"\bvenomous\b", "токсичность"),
+            new GlossaryRule(@"\bwindfury\b", "неистовство ветра"),
+            new GlossaryRule(@"\bstealth\b", "маскировка"),
+            new GlossaryRule(@"\bend[\s-]+of[\s-]+turn\b", "в конце хода"),
+            new GlossaryRule(@"\btimewarped\b", "хрономальный"),
+            new GlossaryRule(@"\btimewarp\b", "хрономалия"),
+            new GlossaryRule(@"\bhero\s+power\b", "сила героя"),
+
+            // Common literal machine-translation artifacts -> official Hearthstone RU BG terms
+            new GlossaryRule(@"\bпредсмертная\s+агония\b", "предсмертный хрип"),
+            new GlossaryRule(@"\bпредсмертной\s+агонии\b", "предсмертного хрипа"),
+            new GlossaryRule(@"\bпредсмертную\s+агонию\b", "предсмертный хрип"),
+            new GlossaryRule(@"\bпосмертный\s+хрип\b", "предсмертный хрип"),
+            new GlossaryRule(@"\bсвятой\s+щит\b", "божественный щит"),
+            new GlossaryRule(@"\bсвятым\s+щитом\b", "божественным щитом"),
+            new GlossaryRule(@"\bсвятого\s+щита\b", "божественного щита"),
+            new GlossaryRule(@"\bбоевой\s+клик\b", "боевой клич"),
+            new GlossaryRule(@"\bбоевого\s+клика\b", "боевого клича"),
+            new GlossaryRule(@"\bярость\s+ветра\b", "неистовство ветра"),
+            new GlossaryRule(@"\bяростью\s+ветра\b", "неистовством ветра"),
+            new GlossaryRule(@"\bкровавый\s+камень\b", "кровавый самоцвет"),
+            new GlossaryRule(@"\bкровавого\s+камня\b", "кровавого самоцвета"),
+            new GlossaryRule(@"\bкровавые\s+камни\b", "кровавые самоцветы"),
+            new GlossaryRule(@"\bкровавых\s+камней\b", "кровавых самоцветов"),
+            new GlossaryRule(@"\bкровавыми\s+камнями\b", "кровавыми самоцветами"),
+            new GlossaryRule(@"\bвозрождение\b", "перерождение"),
+            new GlossaryRule(@"\bвозрождением\b", "перерождением"),
+            new GlossaryRule(@"\bвозрождения\b", "перерождения"),
+            new GlossaryRule(@"\bвозрожд[её]нных\b", "перерождённых"),
+            new GlossaryRule(@"\bвозрожд[её]нным\b", "перерождённым"),
+            new GlossaryRule(@"\bвозрожд[её]нные\b", "перерождённые"),
+            new GlossaryRule(@"\bвозрожд[её]нного\b", "перерождённого"),
+            new GlossaryRule(@"\bвозрожд[её]нный\b", "перерождённый"),
+            new GlossaryRule(@"\bнасмехайтесь\s+над\b", "дайте провокацию"),
+            new GlossaryRule(@"\bнасмешка\b", "провокация"),
+            new GlossaryRule(@"\bнасмешкой\b", "провокацией"),
+            new GlossaryRule(@"\bнасмешку\b", "провокацию"),
+            new GlossaryRule(@"\bнасмешки\b", "провокации"),
+            new GlossaryRule(@"\bнамагничивание\b", "магнетизм"),
+            new GlossaryRule(@"\bнамагничивания\b", "магнетизма"),
+            new GlossaryRule(@"\bядовитость\b", "токсичность"),
+            new GlossaryRule(@"\bядовитости\b", "токсичности"),
+            new GlossaryRule(@"\bядовитостью\b", "токсичностью"),
+            new GlossaryRule(@"\bминьонов\b", "существ"),
+            new GlossaryRule(@"\bминьонам\b", "существам"),
+            new GlossaryRule(@"\bминьонами\b", "существами"),
+            new GlossaryRule(@"\bминьонах\b", "существах"),
+            new GlossaryRule(@"\bминьоном\b", "существом"),
+            new GlossaryRule(@"\bминьону\b", "существу"),
+            new GlossaryRule(@"\bминьоне\b", "существе"),
+            new GlossaryRule(@"\bминьоны\b", "существа"),
+            new GlossaryRule(@"\bминьона\b", "существа"),
+            new GlossaryRule(@"\bминьон\b", "существо"),
+            new GlossaryRule(@"\bквилборов\b", "свинобразов"),
+            new GlossaryRule(@"\bквилборы\b", "свинобразы"),
+            new GlossaryRule(@"\bквилбоар\b", "свинобраз")
+        };
+
+        public static string ComputeTranslationKey(string maskedSource)
+        {
+            string normalized = (maskedSource ?? string.Empty).Replace("\r\n", "\n").Replace("\r", "\n").Trim();
+            byte[] bytes = Encoding.UTF8.GetBytes(normalized);
+            byte[] hash;
+            using (SHA256 sha = SHA256.Create())
+            {
+                hash = sha.ComputeHash(bytes);
+            }
+            StringBuilder sb = new StringBuilder(35);
+            sb.Append("ru:");
+            for (int i = 0; i < 16 && i < hash.Length; i++)
+            {
+                sb.Append(hash[i].ToString("x2", CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+
+        public static string ApplyBgGlossaryRu(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return string.Empty;
+            }
+
+            // Protect any «...» or [[...]] tokens if caller invokes ApplyBgGlossaryRu directly on unmasked text.
+            List<string> protectedTokens = null;
+            string work = text;
+            if (work.IndexOf('«') >= 0 || work.IndexOf("[[", StringComparison.Ordinal) >= 0)
+            {
+                work = MaskCardTokens(work, out protectedTokens);
+            }
+
+            for (int i = 0; i < s_bgGlossaryRules.Length; i++)
+            {
+                GlossaryRule rule = s_bgGlossaryRules[i];
+                work = rule.Pattern.Replace(work, delegate(Match m)
+                {
+                    if (IsSentenceStart(work, m.Index))
+                    {
+                        return CapitalizeFirst(rule.RuLower);
+                    }
+                    return rule.RuLower;
+                });
+            }
+
+            if (protectedTokens != null && protectedTokens.Count > 0)
+            {
+                work = RestoreCardTokens(work, protectedTokens);
+            }
+            return work;
+        }
+
+        public static string TranslateGuideToRu(string text, Dictionary<string, string> cache)
+        {
+            bool fromCache;
+            bool translatedFresh;
+            return TranslateGuideToRuInternal(text, cache, true, out fromCache, out translatedFresh);
+        }
+
+        public static string TranslateGuideToRu(string text, Dictionary<string, string> cache, bool allowNetwork)
+        {
+            bool fromCache;
+            bool translatedFresh;
+            return TranslateGuideToRuInternal(text, cache, allowNetwork, out fromCache, out translatedFresh);
+        }
+
+        public static void TranslateDatabaseGuides(
+            BgDatabase db,
+            string locale,
+            Action<string> log,
+            Action<int> progress,
+            int progressStart,
+            int progressEnd)
+        {
+            if (db == null || !IsRussianLocale(locale))
+            {
+                return;
+            }
+
+            if (db.TranslationCache == null)
+            {
+                db.TranslationCache = new Dictionary<string, string>(StringComparer.Ordinal);
+            }
+
+            Action<string> write = log ?? delegate { };
+            Action<int> report = progress ?? delegate { };
+
+            int totalFields = (db.Comps.Count * 3) + db.Anomalies.Count + (db.Heroes.Count * 2);
+            if (totalFields <= 0)
+            {
+                return;
+            }
+
+            write(Loc.T("Перевод гайдов и стратегий на русский (кэш + бесплатный переводчик)...", "Translating guides & strategies to Russian (cache + free translator)..."));
+
+            int processed = 0;
+            int freshCount = 0;
+            int cacheHitCount = 0;
+            int consecutiveFailures = 0;
+            bool networkEnabled = true;
+
+            // 1. Meta Comps (Summary, WhenToCommit, HowToPlay)
+            for (int i = 0; i < db.Comps.Count; i++)
+            {
+                BgCompEntry comp = db.Comps[i];
+                comp.Summary = TranslateFieldInBatch(comp.Summary, db.TranslationCache, ref networkEnabled, ref consecutiveFailures, ref cacheHitCount, ref freshCount);
+                processed++;
+                comp.WhenToCommit = TranslateFieldInBatch(comp.WhenToCommit, db.TranslationCache, ref networkEnabled, ref consecutiveFailures, ref cacheHitCount, ref freshCount);
+                processed++;
+                comp.HowToPlay = TranslateFieldInBatch(comp.HowToPlay, db.TranslationCache, ref networkEnabled, ref consecutiveFailures, ref cacheHitCount, ref freshCount);
+                processed++;
+                ReportBatchProgress(report, progressStart, progressEnd, processed, totalFields);
+            }
+
+            // 2. Anomaly tips
+            for (int i = 0; i < db.Anomalies.Count; i++)
+            {
+                BgAnomalyEntry an = db.Anomalies[i];
+                an.Tip = TranslateFieldInBatch(an.Tip, db.TranslationCache, ref networkEnabled, ref consecutiveFailures, ref cacheHitCount, ref freshCount);
+                processed++;
+                ReportBatchProgress(report, progressStart, progressEnd, processed, totalFields);
+            }
+
+            // 3. Hero curve names (only ~15 unique names; subsequent heroes hit cache instantly)
+            for (int i = 0; i < db.Heroes.Count; i++)
+            {
+                BgHeroEntry h = db.Heroes[i];
+                h.CurveName = TranslateFieldInBatch(h.CurveName, db.TranslationCache, ref networkEnabled, ref consecutiveFailures, ref cacheHitCount, ref freshCount);
+                processed++;
+                if ((i & 7) == 7)
+                {
+                    ReportBatchProgress(report, progressStart, progressEnd, processed, totalFields);
+                }
+            }
+
+            // 4. Hero strategy tips
+            for (int i = 0; i < db.Heroes.Count; i++)
+            {
+                BgHeroEntry h = db.Heroes[i];
+                h.Tip = TranslateFieldInBatch(h.Tip, db.TranslationCache, ref networkEnabled, ref consecutiveFailures, ref cacheHitCount, ref freshCount);
+                processed++;
+                if ((i & 3) == 3 || i + 1 == db.Heroes.Count)
+                {
+                    ReportBatchProgress(report, progressStart, progressEnd, processed, totalFields);
+                }
+            }
+
+            write(string.Format(CultureInfo.InvariantCulture,
+                Loc.T(
+                    "Перевод гайдов (RU): новых {0} · из кэша {1} · всего в кэше {2}.",
+                    "Guide translation (RU): fresh {0} · cached {1} · cache total {2}."),
+                freshCount, cacheHitCount, db.TranslationCache.Count));
+        }
+
+        private static void ReportBatchProgress(Action<int> report, int start, int end, int done, int total)
+        {
+            if (total <= 0) return;
+            int pct = start + (int)(((long)(end - start) * done) / total);
+            if (pct < start) pct = start;
+            if (pct > end) pct = end;
+            report(pct);
+        }
+
+        private static string TranslateFieldInBatch(
+            string text,
+            Dictionary<string, string> cache,
+            ref bool networkEnabled,
+            ref int consecutiveFailures,
+            ref int cacheHitCount,
+            ref int freshCount)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return text;
+            }
+
+            bool fromCache;
+            bool translatedFresh;
+            bool attemptedNetwork;
+            string result = TranslateGuideToRuCore(text, cache, networkEnabled, out fromCache, out translatedFresh, out attemptedNetwork);
+
+            if (fromCache)
+            {
+                cacheHitCount++;
+            }
+            else if (translatedFresh)
+            {
+                freshCount++;
+                consecutiveFailures = 0;
+            }
+            else if (attemptedNetwork)
+            {
+                consecutiveFailures++;
+                if (consecutiveFailures >= MaxConsecutiveTranslateFailures)
+                {
+                    networkEnabled = false;
+                }
+            }
+
+            return result;
+        }
+
+        private static string TranslateGuideToRuInternal(
+            string text,
+            Dictionary<string, string> cache,
+            bool allowNetwork,
+            out bool fromCache,
+            out bool translatedFresh)
+        {
+            bool attemptedNetwork;
+            return TranslateGuideToRuCore(text, cache, allowNetwork, out fromCache, out translatedFresh, out attemptedNetwork);
+        }
+
+        private static string TranslateGuideToRuCore(
+            string text,
+            Dictionary<string, string> cache,
+            bool allowNetwork,
+            out bool fromCache,
+            out bool translatedFresh,
+            out bool attemptedNetwork)
+        {
+            fromCache = false;
+            translatedFresh = false;
+            attemptedNetwork = false;
+
+            if (string.IsNullOrEmpty(text))
+            {
+                return text ?? string.Empty;
+            }
+
+            List<string> tokens;
+            string masked = MaskCardTokens(text, out tokens);
+            if (!NeedsEnglishToRuTranslation(masked))
+            {
+                return text;
+            }
+
+            string key = ComputeTranslationKey(masked);
+            if (cache != null)
+            {
+                string cachedTemplate;
+                if (cache.TryGetValue(key, out cachedTemplate) && !string.IsNullOrEmpty(cachedTemplate))
+                {
+                    Interlocked.Increment(ref s_translationCacheHits);
+                    fromCache = true;
+                    return RestoreCardTokens(cachedTemplate, tokens);
+                }
+            }
+
+            if (!allowNetwork)
+            {
+                return text;
+            }
+
+            attemptedNetwork = true;
+            EnableTls12();
+
+            string rawTranslated = TranslateWithGoogleGtx(masked);
+            if (string.IsNullOrEmpty(rawTranslated) || !HasCyrillic(rawTranslated))
+            {
+                rawTranslated = TranslateWithMyMemory(masked);
+            }
+
+            if (string.IsNullOrEmpty(rawTranslated) || !HasCyrillic(rawTranslated))
+            {
+                // Silent fallback to original English — never cache failed attempts.
+                return text;
+            }
+
+            string cleanedTemplate = NormalizeTranslatedSpacing(ApplyBgGlossaryRu(rawTranslated));
+            if (cache != null)
+            {
+                cache[key] = cleanedTemplate;
+            }
+            translatedFresh = true;
+            return RestoreCardTokens(cleanedTemplate, tokens);
+        }
+
+        private static string MaskCardTokens(string text, out List<string> tokens)
+        {
+            List<string> list = new List<string>();
+            string masked = s_maskTokenRx.Replace(text, delegate(Match m)
+            {
+                int idx = list.Count;
+                list.Add(m.Value);
+                return "[C" + idx.ToString(CultureInfo.InvariantCulture) + "]";
+            });
+            tokens = list;
+            return masked;
+        }
+
+        private static string RestoreCardTokens(string text, List<string> tokens)
+        {
+            if (string.IsNullOrEmpty(text) || tokens == null || tokens.Count == 0)
+            {
+                return text ?? string.Empty;
+            }
+
+            return s_restoreTokenRx.Replace(text, delegate(Match m)
+            {
+                int idx;
+                if (int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out idx) &&
+                    idx >= 0 && idx < tokens.Count)
+                {
+                    return tokens[idx];
+                }
+                return m.Value;
+            });
+        }
+
+        private static bool NeedsEnglishToRuTranslation(string maskedText)
+        {
+            if (string.IsNullOrEmpty(maskedText))
+            {
+                return false;
+            }
+
+            string stripped = s_placeholderStripRx.Replace(maskedText, " ");
+            int latin = 0;
+            int lowerLatin = 0;
+            int cyrillic = 0;
+            for (int i = 0; i < stripped.Length; i++)
+            {
+                char c = stripped[i];
+                if (c >= 'a' && c <= 'z')
+                {
+                    latin++;
+                    lowerLatin++;
+                }
+                else if (c >= 'A' && c <= 'Z')
+                {
+                    latin++;
+                }
+                else if (c >= '\u0400' && c <= '\u04FF')
+                {
+                    cyrillic++;
+                }
+            }
+
+            if (latin < 2)
+            {
+                return false;
+            }
+            if (latin < 4 && lowerLatin == 0)
+            {
+                return false;
+            }
+            if (cyrillic >= 4 && cyrillic >= latin)
+            {
+                return false;
+            }
+            return true;
+        }
+
+        private static bool HasCyrillic(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c >= '\u0400' && c <= '\u04FF')
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool IsSentenceStart(string text, int index)
+        {
+            int i = index - 1;
+            while (i >= 0)
+            {
+                char c = text[i];
+                if (c == ' ' || c == '\t')
+                {
+                    i--;
+                    continue;
+                }
+                return c == '.' || c == '!' || c == '?' || c == '\n' || c == ':';
+            }
+            return true;
+        }
+
+        private static string CapitalizeFirst(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            return char.ToUpper(s[0], CultureInfo.InvariantCulture) + s.Substring(1);
+        }
+
+        private static string NormalizeTranslatedSpacing(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            string normalized = s.Replace("\r\n", "\n").Replace("\r", "\n");
+            normalized = Regex.Replace(normalized, @"[ \t]{2,}", " ");
+            normalized = Regex.Replace(normalized, @" +([,\.\!\?;:])", "$1");
+            return normalized.Trim();
+        }
+
+        private static string TranslateWithGoogleGtx(string maskedText)
+        {
+            return TranslateChunked(maskedText, GoogleMaxChunkChars, TranslateGoogleGtxChunk);
+        }
+
+        private static string TranslateGoogleGtxChunk(string chunk)
+        {
+            if (string.IsNullOrEmpty(chunk)) return string.Empty;
+            string url = UrlGoogleTranslateGtx + Uri.EscapeDataString(chunk);
+            string body = TryTranslateHttpGet(url, TranslateTimeoutMs);
+            if (string.IsNullOrEmpty(body))
+            {
+                return null;
+            }
+
+            try
+            {
+                List<object> root = MiniJson.Parse(body) as List<object>;
+                if (root == null || root.Count == 0)
+                {
+                    return null;
+                }
+                List<object> segments = root[0] as List<object>;
+                if (segments == null || segments.Count == 0)
+                {
+                    return null;
+                }
+
+                StringBuilder sb = new StringBuilder(chunk.Length + 32);
+                for (int i = 0; i < segments.Count; i++)
+                {
+                    List<object> seg = segments[i] as List<object>;
+                    if (seg != null && seg.Count > 0)
+                    {
+                        string part = seg[0] as string;
+                        if (!string.IsNullOrEmpty(part))
+                        {
+                            sb.Append(part);
+                        }
+                    }
+                }
+                string res = sb.ToString();
+                return string.IsNullOrEmpty(res) ? null : res;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string TranslateWithMyMemory(string maskedText)
+        {
+            return TranslateChunked(maskedText, MyMemoryMaxChunkChars, TranslateMyMemoryChunk);
+        }
+
+        private static string TranslateMyMemoryChunk(string chunk)
+        {
+            if (string.IsNullOrEmpty(chunk)) return string.Empty;
+            string url = UrlMyMemoryTranslate + Uri.EscapeDataString(chunk);
+            string body = TryTranslateHttpGet(url, TranslateTimeoutMs);
+            if (string.IsNullOrEmpty(body))
+            {
+                return null;
+            }
+
+            try
+            {
+                Dictionary<string, object> root = MiniJson.Parse(body) as Dictionary<string, object>;
+                if (root == null)
+                {
+                    return null;
+                }
+                int status = MiniJson.GetInt(root, "responseStatus", 0);
+                if (status != 200)
+                {
+                    return null;
+                }
+                Dictionary<string, object> data = MiniJson.GetDict(root, "responseData");
+                if (data == null)
+                {
+                    return null;
+                }
+                string translated = MiniJson.GetStr(data, "translatedText");
+                if (string.IsNullOrEmpty(translated))
+                {
+                    return null;
+                }
+                if (translated.IndexOf("MYMEMORY WARNING", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    translated.IndexOf("QUERY LENGTH LIMIT EXCEEDED", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    translated.IndexOf("PLEASE SELECT TWO DISTINCT LANGUAGES", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    translated.IndexOf("INVALID LANGUAGE PAIR", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return null;
+                }
+                return DecodeBasicHtmlEntities(translated);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string DecodeBasicHtmlEntities(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s.IndexOf('&') < 0)
+            {
+                return s;
+            }
+
+            string decoded = s
+                .Replace("&quot;", "\"")
+                .Replace("&#39;", "'")
+                .Replace("&#x27;", "'")
+                .Replace("&apos;", "'")
+                .Replace("&lt;", "<")
+                .Replace("&gt;", ">")
+                .Replace("&nbsp;", " ")
+                .Replace("&amp;", "&");
+
+            if (decoded.IndexOf("&#", StringComparison.Ordinal) >= 0)
+            {
+                decoded = s_htmlNumericEntityRx.Replace(decoded, delegate(Match m)
+                {
+                    int code;
+                    if (!string.IsNullOrEmpty(m.Groups[1].Value))
+                    {
+                        if (int.TryParse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code) && code > 0 && code <= 0xFFFF)
+                        {
+                            return ((char)code).ToString();
+                        }
+                    }
+                    else if (!string.IsNullOrEmpty(m.Groups[2].Value))
+                    {
+                        if (int.TryParse(m.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out code) && code > 0 && code <= 0xFFFF)
+                        {
+                            return ((char)code).ToString();
+                        }
+                    }
+                    return m.Value;
+                });
+            }
+            return decoded;
+        }
+
+        private static string TranslateChunked(string text, int maxChunkChars, Func<string, string> translateChunk)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return string.Empty;
+            }
+            if (text.Length <= maxChunkChars)
+            {
+                return translateChunk(text);
+            }
+
+            string normalized = text.Replace("\r\n", "\n").Replace("\r", "\n");
+            string[] lines = normalized.Split('\n');
+            StringBuilder result = new StringBuilder(text.Length + 32);
+            StringBuilder lineBatch = new StringBuilder();
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i];
+                if (line.Length > maxChunkChars)
+                {
+                    if (lineBatch.Length > 0)
+                    {
+                        string trBatch = translateChunk(lineBatch.ToString());
+                        if (string.IsNullOrEmpty(trBatch)) return null;
+                        if (result.Length > 0) result.Append('\n');
+                        result.Append(trBatch);
+                        lineBatch.Length = 0;
+                    }
+
+                    string trLine = TranslateLongParagraph(line, maxChunkChars, translateChunk);
+                    if (string.IsNullOrEmpty(trLine)) return null;
+                    if (result.Length > 0) result.Append('\n');
+                    result.Append(trLine);
+                }
+                else if (lineBatch.Length > 0 && lineBatch.Length + 1 + line.Length > maxChunkChars)
+                {
+                    string trBatch = translateChunk(lineBatch.ToString());
+                    if (string.IsNullOrEmpty(trBatch)) return null;
+                    if (result.Length > 0) result.Append('\n');
+                    result.Append(trBatch);
+                    lineBatch.Length = 0;
+                    lineBatch.Append(line);
+                }
+                else
+                {
+                    if (lineBatch.Length > 0) lineBatch.Append('\n');
+                    lineBatch.Append(line);
+                }
+            }
+
+            if (lineBatch.Length > 0)
+            {
+                string trBatch = translateChunk(lineBatch.ToString());
+                if (string.IsNullOrEmpty(trBatch)) return null;
+                if (result.Length > 0) result.Append('\n');
+                result.Append(trBatch);
+            }
+
+            return result.ToString();
+        }
+
+        private static string TranslateLongParagraph(string paragraph, int maxChunkChars, Func<string, string> translateChunk)
+        {
+            List<string> chunks = SplitParagraphIntoChunks(paragraph, maxChunkChars);
+            StringBuilder sb = new StringBuilder(paragraph.Length + 32);
+            for (int i = 0; i < chunks.Count; i++)
+            {
+                string tr = translateChunk(chunks[i]);
+                if (string.IsNullOrEmpty(tr))
+                {
+                    return null;
+                }
+                if (sb.Length > 0)
+                {
+                    sb.Append(' ');
+                }
+                sb.Append(tr.Trim());
+            }
+            return sb.ToString();
+        }
+
+        private static List<string> SplitParagraphIntoChunks(string paragraph, int maxChunkChars)
+        {
+            List<string> chunks = new List<string>();
+            int pos = 0;
+            int len = paragraph.Length;
+
+            while (pos < len)
+            {
+                while (pos < len && paragraph[pos] == ' ') pos++;
+                if (pos >= len) break;
+
+                if (len - pos <= maxChunkChars)
+                {
+                    chunks.Add(paragraph.Substring(pos).Trim());
+                    break;
+                }
+
+                int limit = pos + maxChunkChars;
+                int splitAt = -1;
+
+                // Prefer sentence boundary (. / ! / ? followed by space)
+                for (int i = limit - 1; i > pos + (maxChunkChars / 3); i--)
+                {
+                    char c = paragraph[i];
+                    if ((c == '.' || c == '!' || c == '?') && i + 1 < len && paragraph[i + 1] == ' ')
+                    {
+                        splitAt = i + 1;
+                        break;
+                    }
+                }
+
+                // Fallback to last whitespace before limit
+                if (splitAt < 0)
+                {
+                    for (int i = limit; i > pos; i--)
+                    {
+                        if (paragraph[i] == ' ' || paragraph[i] == '\t')
+                        {
+                            splitAt = i;
+                            break;
+                        }
+                    }
+                }
+
+                // Hard fallback if no whitespace exists; avoid splitting inside a [C0] token
+                if (splitAt <= pos)
+                {
+                    splitAt = limit;
+                    int openBracket = paragraph.LastIndexOf('[', splitAt - 1);
+                    if (openBracket > pos && paragraph.IndexOf(']', openBracket) >= splitAt)
+                    {
+                        splitAt = openBracket;
+                    }
+                    if (splitAt <= pos)
+                    {
+                        splitAt = limit;
+                    }
+                }
+
+                string piece = paragraph.Substring(pos, splitAt - pos).Trim();
+                if (!string.IsNullOrEmpty(piece))
+                {
+                    chunks.Add(piece);
+                }
+                pos = splitAt;
+            }
+
+            return chunks;
+        }
+
+        private static string TryTranslateHttpGet(string url, int timeoutMs)
+        {
+            Interlocked.Increment(ref s_translationNetworkCalls);
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "GET";
+                req.Timeout = timeoutMs;
+                req.ReadWriteTimeout = timeoutMs;
+                req.UserAgent = TranslateUserAgent;
+                req.Accept = "application/json, text/plain, */*";
+                req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    if ((int)resp.StatusCode != 200)
+                    {
+                        return null;
+                    }
+                    using (Stream s = resp.GetResponseStream())
+                    using (StreamReader sr = new StreamReader(s, Encoding.UTF8))
+                    {
+                        return sr.ReadToEnd();
+                    }
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static Dictionary<string, string> LoadExistingTranslationCache(string gamePath)
+        {
+            Dictionary<string, string> merged = new Dictionary<string, string>(StringComparer.Ordinal);
+            string cachePath = GetCacheBgDataPath();
+            MergeTranslationCacheFromFile(cachePath, merged);
+
+            if (!string.IsNullOrEmpty(gamePath))
+            {
+                string gameBgPath = InstallerCore.BgDataPathFor(gamePath);
+                if (!string.Equals(gameBgPath, cachePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    MergeTranslationCacheFromFile(gameBgPath, merged);
+                }
+            }
+
+            return merged;
+        }
+
+        private static void MergeTranslationCacheFromFile(string path, Dictionary<string, string> target)
+        {
+            if (string.IsNullOrEmpty(path) || target == null || !File.Exists(path))
+            {
+                return;
+            }
+
+            try
+            {
+                Dictionary<string, object> root = MiniJson.Parse(File.ReadAllText(path, Encoding.UTF8)) as Dictionary<string, object>;
+                Dictionary<string, object> rawCache = MiniJson.GetDict(root, "TranslationCache");
+                if (rawCache == null)
+                {
+                    return;
+                }
+                foreach (KeyValuePair<string, object> kv in rawCache)
+                {
+                    string val = kv.Value as string;
+                    if (!string.IsNullOrEmpty(kv.Key) && !string.IsNullOrEmpty(val))
+                    {
+                        target[kv.Key] = val;
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
         // ------------------------------------------------------------------ JSON serializer & HTTP
 
-        private static string SerializeDatabase(BgDatabase db)
+        public static void SaveDatabaseToFile(BgDatabase db, string path)
+        {
+            if (db == null || string.IsNullOrEmpty(path)) return;
+            WriteAtomicText(path, SerializeDatabase(db));
+        }
+
+        public static string SerializeDatabase(BgDatabase db)
         {
             StringBuilder sb = new StringBuilder(262144);
             sb.Append("{\n");
@@ -1576,7 +2521,22 @@ namespace SpeedModCore
                   .Append(",\"Tip\":").Append(JsonStr(an.Tip))
                   .Append("}").Append(i + 1 < db.Anomalies.Count ? ",\n" : "\n");
             }
-            sb.Append("  ]\n");
+            sb.Append("  ],\n");
+
+            sb.Append("  \"TranslationCache\": {\n");
+            if (db.TranslationCache != null && db.TranslationCache.Count > 0)
+            {
+                List<string> keys = new List<string>(db.TranslationCache.Keys);
+                keys.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < keys.Count; i++)
+                {
+                    string k = keys[i];
+                    string v = db.TranslationCache[k];
+                    sb.Append("    ").Append(JsonStr(k)).Append(": ").Append(JsonStr(v))
+                      .Append(i + 1 < keys.Count ? ",\n" : "\n");
+                }
+            }
+            sb.Append("  }\n");
             sb.Append("}\n");
             return sb.ToString();
         }
@@ -1739,6 +2699,13 @@ namespace SpeedModCore
             if (d == null) return null;
             object v;
             return d.TryGetValue(key, out v) ? (v as List<object>) : null;
+        }
+
+        public static Dictionary<string, object> GetDict(Dictionary<string, object> d, string key)
+        {
+            if (d == null) return null;
+            object v;
+            return d.TryGetValue(key, out v) ? (v as Dictionary<string, object>) : null;
         }
 
         private void SkipWs()
