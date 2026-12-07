@@ -24,13 +24,14 @@ jobs:
         run: |
           $prevDir = Join-Path $env:RUNNER_TEMP 'prev_bg_data'
           New-Item -ItemType Directory -Force $prevDir | Out-Null
-          $ErrorActionPreference = 'Continue'
-          git fetch --depth=1 origin bg-data 2>$null
-          $fetchExit = $LASTEXITCODE
-          $ErrorActionPreference = 'Stop'
-          if ($fetchExit -eq 0) {
+          $remoteRef = (git ls-remote --heads origin bg-data | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "git ls-remote failed with exit code $LASTEXITCODE" }
+          if (-not [string]::IsNullOrEmpty($remoteRef)) {
+            git fetch --depth=1 origin bg-data
+            if ($LASTEXITCODE -ne 0) { throw "git fetch bg-data failed with exit code $LASTEXITCODE" }
             $wt = Join-Path $env:RUNNER_TEMP 'prev_bg_wt'
             git worktree add --detach $wt origin/bg-data
+            if ($LASTEXITCODE -ne 0) { throw "git worktree add failed with exit code $LASTEXITCODE" }
             foreach ($f in @('bgdata_ru.json.gz', 'bgdata_en.json.gz')) {
               $src = Join-Path $wt $f
               if (Test-Path $src) {
@@ -38,10 +39,19 @@ jobs:
               }
             }
             git worktree remove --force $wt
+            if ($LASTEXITCODE -ne 0) { throw "git worktree remove failed with exit code $LASTEXITCODE" }
             Write-Host "Loaded previous bg-data cache into $prevDir"
           } else {
-            Write-Host 'No existing bg-data branch yet; building fresh.'
+            Write-Host 'No existing bg-data branch yet; seeding cache from src/Assets if present.'
+            foreach ($f in @('bgdata_ru.json.gz', 'bgdata_en.json.gz')) {
+              $seed = Join-Path 'src\Assets' $f
+              if (Test-Path $seed) {
+                Copy-Item $seed (Join-Path $prevDir $f) -Force
+              }
+            }
           }
+          $global:LASTEXITCODE = 0
+          exit 0
 
       - name: Compile and run BgMirrorBuilder
         shell: pwsh
@@ -83,7 +93,9 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git checkout --orphan bg-data
+          if ($LASTEXITCODE -ne 0) { throw 'git checkout --orphan failed' }
           git rm -rf --ignore-unmatch . | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'git rm failed' }
           Get-ChildItem -Force | Where-Object { $_.Name -ne '.git' } | Remove-Item -Recurse -Force
 
           Copy-Item (Join-Path $outDir 'bgdata_ru.json.gz') . -Force
@@ -91,11 +103,13 @@ jobs:
           Copy-Item (Join-Path $outDir 'meta.json') . -Force
 
           git add bgdata_ru.json.gz bgdata_en.json.gz meta.json
+          if ($LASTEXITCODE -ne 0) { throw 'git add failed' }
           $utc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm UTC')
           git commit -m "chore(bg-data): update BG database mirror ($utc)"
           if ($LASTEXITCODE -ne 0) { throw 'git commit failed' }
           git push -f origin bg-data
           if ($LASTEXITCODE -ne 0) { throw 'git push failed' }
+          exit 0
 
       - name: Purge jsDelivr CDN cache (best-effort)
         shell: pwsh
@@ -109,3 +123,5 @@ jobs:
               Write-Host "jsDelivr purge warning ($lang): $($_.Exception.Message)"
             }
           }
+          $global:LASTEXITCODE = 0
+          exit 0
