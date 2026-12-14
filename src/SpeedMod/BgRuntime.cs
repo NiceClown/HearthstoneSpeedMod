@@ -2442,13 +2442,17 @@ namespace SpeedMod
 
         private static int s_mainTab;       // 0=Comps, 1=Unique, 2=Season, 3=Boards, 4=History
         private static bool s_compsOnlyLobby = true;
+        private static int s_compsTierFilter; // 0=All, 1=T1, 2=T2, 3=T3
         private static int s_selectedCompId = -1;
 
-        private static string s_uniqueKind = "S15"; // S15, T7, Buddy, Prize, Quest
+        private static string s_uniqueKind = "All"; // All, T7, Buddy, Prize, Quest, S15
         private static bool s_buddiesOnlyLobby = true;
 
         private static int s_seasonSubTab;  // 0=Timewarped, 1=Heroes/Anomaly
-        private static string s_timewarpFilter = "auto";
+        private static string s_timewarpTierFilter = "all"; // all, minor, major
+        private static string s_timewarpTypeFilter = "all"; // all, minion, spell, hp, s15
+        private static bool s_timewarpOnlyLobby = true;
+        private static string s_heroTierFilter = "all"; // all, S, A, B, CD
 
         private static int s_selectedPlayerId = -1;
         private static int s_portraitBudgetFrame = -1;
@@ -2858,7 +2862,7 @@ namespace SpeedMod
             }
 
             // 2. Firestone / HDT-style board popup on hovering opponent tile in leaderboard
-            if (BgGameTracker.InBgMatch)
+            if (settings.ShowHoverBoards && BgGameTracker.InBgMatch)
             {
                 BgGameTracker.UpdateHoveredLeaderboardPlayer();
                 if (BgGameTracker.HoveredPlayerId > 0)
@@ -3366,17 +3370,9 @@ namespace SpeedMod
                         }
                     }
                 }
-                else if (BgGameTracker.LobbyRaces.Count > 0)
+                else
                 {
-                    Rect fRect = new Rect(viewRect.x, viewRect.y, Mathf.Round(186f * scale), Mathf.Round(23f * scale));
-                    bool fHover = !s_pointerOnStickyTooltip && fRect.Contains(mouse);
-                    if (DrawMiniBtn(fRect, s_compsOnlyLobby ? ModEntry.Loc("Фильтр: только расы лобби", "Filter: lobby tribes") : ModEntry.Loc("Фильтр: все расы", "Filter: all tribes"),
-                        fHover, s_compsOnlyLobby, scale))
-                    {
-                        s_compsOnlyLobby = !s_compsOnlyLobby;
-                        s_scroll = Vector2.zero;
-                    }
-                    subOffset = Mathf.Round(29f * scale);
+                    subOffset = DrawCompsSubFilters(viewRect, scale, mouse);
                 }
             }
             else if (s_mainTab == 1)
@@ -3474,25 +3470,309 @@ namespace SpeedMod
             }
         }
 
+        private static void ResetScrollOnFilterChange()
+        {
+            s_scroll = Vector2.zero;
+            s_bodyScrollDragging = false;
+            ClearTooltipState();
+        }
+
+        internal static bool MatchesRaces(List<int> races, List<int> lobbyRaces)
+        {
+            if (lobbyRaces == null || lobbyRaces.Count == 0 || races == null || races.Count == 0)
+            {
+                return true;
+            }
+            for (int i = 0; i < races.Count; i++)
+            {
+                if (races[i] == 0 || races[i] == 26 || lobbyRaces.Contains(races[i]))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        internal static bool MatchesCompFilter(BgCompEntry c, int tierFilter, bool onlyLobby, List<int> lobbyRaces)
+        {
+            if (c == null) return false;
+            if (tierFilter > 0)
+            {
+                if (tierFilter == 1 && c.Tier > 1) return false;
+                if (tierFilter == 2 && c.Tier != 2) return false;
+                if (tierFilter == 3 && c.Tier < 3) return false;
+            }
+            if (onlyLobby && lobbyRaces != null && lobbyRaces.Count > 0 &&
+                c.PrimaryTribe > 0 && c.PrimaryTribe != 26 && !lobbyRaces.Contains(c.PrimaryTribe))
+            {
+                return false;
+            }
+            return true;
+        }
+
+        internal static bool MatchesUniqueFilter(BgUniqueCardEntry u, string kindFilter, bool buddiesOnlyLobby, List<int> lobbyRaces, List<string> lobbyHeroCardIds)
+        {
+            if (u == null) return false;
+            if (string.IsNullOrEmpty(kindFilter) || string.Equals(kindFilter, "All", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            if (!string.Equals(u.Kind, kindFilter, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            if ((string.Equals(kindFilter, "T7", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(kindFilter, "S15", StringComparison.OrdinalIgnoreCase)) &&
+                lobbyRaces != null && lobbyRaces.Count > 0 && u.Races != null && u.Races.Count > 0)
+            {
+                if (!MatchesRaces(u.Races, lobbyRaces)) return false;
+            }
+            if (string.Equals(kindFilter, "Buddy", StringComparison.OrdinalIgnoreCase) &&
+                buddiesOnlyLobby && lobbyHeroCardIds != null && lobbyHeroCardIds.Count > 0)
+            {
+                if (string.IsNullOrEmpty(u.OwnerHeroCardId) || !lobbyHeroCardIds.Contains(u.OwnerHeroCardId))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        internal static bool MatchesTimewarpEntry(BgTimewarpEntry tw, string tierFilter, string typeFilter, bool onlyLobby, List<int> lobbyRaces)
+        {
+            if (tw == null) return false;
+            if (!string.IsNullOrEmpty(tierFilter) && !string.Equals(tierFilter, "all", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.Equals(tierFilter, "minor", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!(tw.Turn <= 6 || string.Equals(tw.WarpTier, "Minor", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return false;
+                    }
+                }
+                else if (string.Equals(tierFilter, "major", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!(tw.Turn >= 9 || string.Equals(tw.WarpTier, "Major", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(typeFilter) && !string.Equals(typeFilter, "all", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.Equals(typeFilter, "minion", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!string.Equals(tw.CardKind, "Minion", StringComparison.OrdinalIgnoreCase)) return false;
+                }
+                else if (string.Equals(typeFilter, "spell", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!string.Equals(tw.CardKind, "Spell", StringComparison.OrdinalIgnoreCase)) return false;
+                }
+                else if (string.Equals(typeFilter, "hp", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!string.Equals(tw.CardKind, "HeroPower", StringComparison.OrdinalIgnoreCase)) return false;
+                }
+                else if (string.Equals(typeFilter, "s15", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!tw.IsNewS15) return false;
+                }
+            }
+
+            if (onlyLobby && lobbyRaces != null && lobbyRaces.Count > 0)
+            {
+                if (!MatchesRaces(tw.Races, lobbyRaces)) return false;
+            }
+            return true;
+        }
+
+        internal static bool MatchesHeroTierFilter(BgHeroEntry h, string tierFilter)
+        {
+            if (h == null) return false;
+            if (string.IsNullOrEmpty(tierFilter) || string.Equals(tierFilter, "all", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            string t = !string.IsNullOrEmpty(h.Tier) ? h.Tier.Trim() : string.Empty;
+            if (string.Equals(tierFilter, "CD", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Equals(t, "C", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(t, "D", StringComparison.OrdinalIgnoreCase) ||
+                       string.IsNullOrEmpty(t);
+            }
+            return string.Equals(t, tierFilter, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void CountFilteredComps(out int shown, out int total)
+        {
+            shown = 0;
+            total = 0;
+            if (BgDataStore.Db == null || BgDataStore.Db.Comps == null) return;
+            List<BgCompEntry> comps = BgDataStore.Db.Comps;
+            total = comps.Count;
+            for (int i = 0; i < comps.Count; i++)
+            {
+                if (MatchesCompFilter(comps[i], s_compsTierFilter, s_compsOnlyLobby, BgGameTracker.LobbyRaces))
+                {
+                    shown++;
+                }
+            }
+        }
+
+        private static void CountFilteredUnique(out int shown, out int total)
+        {
+            shown = 0;
+            total = 0;
+            if (BgDataStore.Db == null || BgDataStore.Db.UniqueCards == null) return;
+            List<BgUniqueCardEntry> all = BgDataStore.Db.UniqueCards;
+            total = all.Count;
+            for (int i = 0; i < all.Count; i++)
+            {
+                if (MatchesUniqueFilter(all[i], s_uniqueKind, s_buddiesOnlyLobby, BgGameTracker.LobbyRaces, BgGameTracker.LobbyHeroCardIds))
+                {
+                    shown++;
+                }
+            }
+        }
+
+        private static void CountFilteredTimewarped(out int shown, out int total)
+        {
+            shown = 0;
+            total = 0;
+            if (BgDataStore.Db == null || BgDataStore.Db.Timewarped == null) return;
+            List<BgTimewarpEntry> list = BgDataStore.Db.Timewarped;
+            total = list.Count;
+            for (int i = 0; i < list.Count; i++)
+            {
+                BgTimewarpEntry tw = list[i];
+                if (BgGameTracker.ActiveTimewarpCardIds.Contains(tw.CardId) ||
+                    MatchesTimewarpEntry(tw, s_timewarpTierFilter, s_timewarpTypeFilter, s_timewarpOnlyLobby, BgGameTracker.LobbyRaces))
+                {
+                    shown++;
+                }
+            }
+        }
+
+        private static void CountFilteredHeroes(out int shown, out int total)
+        {
+            shown = 0;
+            total = 0;
+            List<BgHeroEntry> heroes = GetSortedHeroes();
+            total = heroes.Count;
+            for (int i = 0; i < heroes.Count; i++)
+            {
+                if (MatchesHeroTierFilter(heroes[i], s_heroTierFilter))
+                {
+                    shown++;
+                }
+            }
+        }
+
+        private static void DrawFilterCountLabel(Rect r, int shown, int total, float scale)
+        {
+            if (r.width < 18f || total <= 0) return;
+            string txt = (shown == total)
+                ? total.ToString(CultureInfo.InvariantCulture)
+                : (shown.ToString(CultureInfo.InvariantCulture) + " / " + total.ToString(CultureInfo.InvariantCulture));
+            TextAnchor prevAlign = s_mutedStyle.alignment;
+            bool prevWrap = s_mutedStyle.wordWrap;
+            s_mutedStyle.alignment = TextAnchor.MiddleRight;
+            s_mutedStyle.wordWrap = false;
+            s_mutedStyle.fontSize = Mathf.RoundToInt(9.5f * scale);
+            s_mutedStyle.normal.textColor = ColTextMuted;
+            GUI.Label(r, txt, s_mutedStyle);
+            s_mutedStyle.alignment = prevAlign;
+            s_mutedStyle.wordWrap = prevWrap;
+        }
+
+        private static float DrawCompsSubFilters(Rect viewRect, float scale, Vector2 mouse)
+        {
+            float gap = Mathf.Round(4f * scale);
+            float btnH = Mathf.Round(22f * scale);
+            float x = viewRect.x;
+
+            string[] tierLabels = new string[] {
+                ModEntry.Loc("Все", "All"),
+                "T1",
+                "T2",
+                "T3"
+            };
+            string[] tierTips = new string[] {
+                ModEntry.Loc("Показать все тиры компов", "Show all comp tiers"),
+                ModEntry.Loc("Тир 1 — сильнейшие компы меты (S)", "Tier 1 — top meta comps (S)"),
+                ModEntry.Loc("Тир 2 — стабильные компы (A)", "Tier 2 — solid meta comps (A)"),
+                ModEntry.Loc("Тир 3 — ситуативные компы (B/C)", "Tier 3 — situational comps (B/C)")
+            };
+
+            for (int i = 0; i < 4; i++)
+            {
+                float w = (i == 0) ? Mathf.Round(48f * scale) : Mathf.Round(36f * scale);
+                Rect r = new Rect(x, viewRect.y, w, btnH);
+                bool hover = !s_pointerOnStickyTooltip && r.Contains(mouse);
+                if (hover) SetHoverTooltip(tierTips[i], r);
+                if (DrawFilterChip(r, tierLabels[i], hover, s_compsTierFilter == i, scale))
+                {
+                    s_compsTierFilter = i;
+                    ResetScrollOnFilterChange();
+                }
+                x += w + gap;
+            }
+
+            if (BgGameTracker.LobbyRaces.Count > 0)
+            {
+                x += Mathf.Round(2f * scale);
+                float lobbyW = Mathf.Round(64f * scale);
+                Rect lRect = new Rect(x, viewRect.y, lobbyW, btnH);
+                bool lHover = !s_pointerOnStickyTooltip && lRect.Contains(mouse);
+                if (lHover)
+                {
+                    SetHoverTooltip(
+                        s_compsOnlyLobby
+                            ? ModEntry.Loc("Фильтр по расам лобби активен (клик — показать все расы)", "Lobby tribes filter active (click to show all tribes)")
+                            : ModEntry.Loc("Показаны все расы (клик — оставить только расы лобби)", "Showing all tribes (click to filter to lobby tribes)"),
+                        lRect);
+                }
+                if (DrawFilterChip(lRect, ModEntry.Loc("Лобби", "Lobby"), lHover, s_compsOnlyLobby, scale))
+                {
+                    s_compsOnlyLobby = !s_compsOnlyLobby;
+                    ResetScrollOnFilterChange();
+                }
+                x += lobbyW + gap;
+            }
+
+            int shown;
+            int total;
+            CountFilteredComps(out shown, out total);
+            float countW = viewRect.xMax - x;
+            if (countW >= Mathf.Round(24f * scale))
+            {
+                DrawFilterCountLabel(new Rect(x, viewRect.y, countW, btnH), shown, total, scale);
+            }
+
+            return btnH + Mathf.Round(7f * scale);
+        }
+
         private static float DrawUniqueSubFilters(Rect viewRect, float scale, Vector2 mouse)
         {
-            string[] kinds = new string[] { "S15", "T7", "Buddy", "Prize", "Quest" };
+            string[] kinds = new string[] { "All", "T7", "Buddy", "Prize", "Quest", "S15" };
             string[] labels = new string[] {
-                "S15",
-                ModEntry.Loc("Тир 7", "Tier 7"),
-                ModEntry.Loc("Комп.", "Buddies"),
-                ModEntry.Loc("Призы", "Prizes"),
-                ModEntry.Loc("Квесты", "Quests")
+                ModEntry.Loc("Все", "All"),
+                "T7",
+                ModEntry.Loc("Бадди", "Buddy"),
+                ModEntry.Loc("Призы", "Prize"),
+                ModEntry.Loc("Квесты", "Quest"),
+                "S15"
             };
             string[] tips = new string[] {
-                ModEntry.Loc("Карты пула с новыми механиками S15: Стойкость, Цель и Воззвание к стихиям", "Pool cards with Season 15 keywords: Resilient, Mission & Elemental Invocation"),
+                ModEntry.Loc("Все уникальные карты: T7, Бадди, Призы, Квесты и механики S15", "All unique cards: T7, Buddies, Prizes, Quests & S15 keywords"),
                 ModEntry.Loc("Существа 7-го тира таверны", "Tier 7 tavern minions"),
-                ModEntry.Loc("Компаньоны героев", "Hero Buddies"),
+                ModEntry.Loc("Компаньоны (Бадди) героев", "Hero Buddies"),
                 ModEntry.Loc("Призы Ярмарки Новолуния", "Darkmoon Prizes"),
-                ModEntry.Loc("Награды за квесты", "Quest Rewards")
+                ModEntry.Loc("Награды за квесты", "Quest Rewards"),
+                ModEntry.Loc("Карты пула с механиками S15: Стойкость, Цель и Воззвание", "Pool cards with Season 15 keywords: Resilient, Mission & Invocation")
             };
             float gap = Mathf.Round(4f * scale);
-            float btnW = (viewRect.width - gap * 4f) / 5f;
+            float btnW = (viewRect.width - gap * 5f) / 6f;
             float btnH = Mathf.Round(22f * scale);
 
             for (int i = 0; i < kinds.Length; i++)
@@ -3500,26 +3780,32 @@ namespace SpeedMod
                 Rect r = new Rect(viewRect.x + i * (btnW + gap), viewRect.y, btnW, btnH);
                 bool hover = !s_pointerOnStickyTooltip && r.Contains(mouse);
                 if (hover) SetHoverTooltip(tips[i], r);
-                if (DrawMiniBtn(r, labels[i], hover, s_uniqueKind == kinds[i], scale))
+                if (DrawFilterChip(r, labels[i], hover, string.Equals(s_uniqueKind, kinds[i], StringComparison.OrdinalIgnoreCase), scale))
                 {
                     s_uniqueKind = kinds[i];
-                    s_scroll = Vector2.zero;
-                    ClearTooltipState();
+                    ResetScrollOnFilterChange();
                 }
             }
 
             float extra = 0f;
-            if (s_uniqueKind == "Buddy" && BgGameTracker.LobbyHeroCardIds.Count > 0)
+            if (string.Equals(s_uniqueKind, "Buddy", StringComparison.OrdinalIgnoreCase) && BgGameTracker.LobbyHeroCardIds.Count > 0)
             {
-                Rect br = new Rect(viewRect.x, viewRect.y + btnH + gap, Mathf.Round(186f * scale), Mathf.Round(21f * scale));
+                float rowY = viewRect.y + btnH + gap;
+                float rowH = Mathf.Round(20f * scale);
+                float bW = Mathf.Round(152f * scale);
+                Rect br = new Rect(viewRect.x, rowY, bW, rowH);
                 bool bHover = !s_pointerOnStickyTooltip && br.Contains(mouse);
-                if (DrawMiniBtn(br, s_buddiesOnlyLobby ? ModEntry.Loc("Герои этого лобби", "Lobby heroes only") : ModEntry.Loc("Все компаньоны", "All buddies"),
+                if (DrawFilterChip(br, s_buddiesOnlyLobby ? ModEntry.Loc("Лобби · герои матча", "Lobby · match heroes") : ModEntry.Loc("Все бадди", "All buddies"),
                     bHover, s_buddiesOnlyLobby, scale))
                 {
                     s_buddiesOnlyLobby = !s_buddiesOnlyLobby;
-                    s_scroll = Vector2.zero;
+                    ResetScrollOnFilterChange();
                 }
-                extra = Mathf.Round(25f * scale);
+                int shown;
+                int total;
+                CountFilteredUnique(out shown, out total);
+                DrawFilterCountLabel(new Rect(br.xMax + gap, rowY, Math.Max(0f, viewRect.xMax - br.xMax - gap), rowH), shown, total, scale);
+                extra = rowH + gap;
             }
             return btnH + Mathf.Round(7f * scale) + extra;
         }
@@ -3541,46 +3827,155 @@ namespace SpeedMod
                 if (DrawMiniBtn(r, labels[i], hover, s_seasonSubTab == i, scale))
                 {
                     s_seasonSubTab = i;
-                    s_scroll = Vector2.zero;
-                    ClearTooltipState();
+                    ResetScrollOnFilterChange();
                 }
             }
 
             float extra = 0f;
+            float fGap = Mathf.Round(4f * scale);
             if (s_seasonSubTab == 0)
             {
-                string[] filterKeys = new string[] { "auto", "minor", "major", "hp", "s15", "all" };
-                string[] filters = new string[] {
-                    ModEntry.Loc("Авто", "Auto"),
-                    ModEntry.Loc("Х6", "T6"),
-                    ModEntry.Loc("Х9", "T9"),
-                    ModEntry.Loc("2-я Сила", "2nd HP"),
-                    "S15",
-                    ModEntry.Loc("Все", "All")
+                // Row 1: Tier chips (All | Minor | Major) + optional Lobby toggle + count
+                float row1Y = viewRect.y + btnH + fGap;
+                float ch1 = Mathf.Round(21f * scale);
+                float x = viewRect.x;
+
+                string[] tierKeys = new string[] { "all", "minor", "major" };
+                string[] tierLabels = new string[] {
+                    ModEntry.Loc("Все", "All"),
+                    ModEntry.Loc("Малая", "Minor"),
+                    ModEntry.Loc("Крупная", "Major")
                 };
-                string[] fTips = new string[] {
-                    ModEntry.Loc("В матче: ходы 1–6 показывают Малую (Х6), ходы 7+ — Ключевую (Х9); вне матча — все карты", "In match: Turns 1–6 show Minor (T6), Turns 7+ show Major (T9); out of match shows all"),
-                    ModEntry.Loc("Малая хрономалия (6-й ход): существа, заклинания и 2-е силы героя за 1–2 Хронума", "Minor Timewarp (Turn 6): minions, spells & 2nd Hero Powers for 1–2 Chronum"),
-                    ModEntry.Loc("Ключевая хрономалия (9-й ход): сильные лейт-карты и готовые сборки за Хронум", "Major Timewarp (Turn 9): high-impact late-game cards & builds for Chronum"),
-                    ModEntry.Loc("Заклинания «Сила ...» (Х6), дающие 2-ю силу героя", "\"Power of ...\" spells (T6) granting a 2nd Hero Power"),
-                    ModEntry.Loc("Только новые карты Хрономальной таверны патча 37.2 (сезон 15)", "Only brand-new Patch 37.2 Season 15 Timewarped cards"),
-                    ModEntry.Loc("Полный список карт Хрономальной таверны (с учётом рас лобби в матче)", "All Timewarped Tavern cards (filtered to lobby tribes during a match)")
+                string[] tierTips = new string[] {
+                    ModEntry.Loc("Все карты Хрономалии (Малая Х6 + Крупная Х9)", "All Timewarped cards (Minor T6 + Major T9)"),
+                    ModEntry.Loc("Малая хрономалия (ход 6): 1–2 Хронума", "Minor Timewarp (Turn 6): 1–2 Chronum"),
+                    ModEntry.Loc("Крупная хрономалия (ход 9): сильные лейт-карты", "Major Timewarp (Turn 9): high-impact late-game cards")
                 };
-                float fGap = Mathf.Round(4f * scale);
-                float cw = (viewRect.width - fGap * 5f) / 6f;
-                float ch = Mathf.Round(21f * scale);
-                for (int i = 0; i < filters.Length; i++)
+
+                for (int i = 0; i < 3; i++)
                 {
-                    Rect cr = new Rect(viewRect.x + i * (cw + fGap), viewRect.y + btnH + fGap, cw, ch);
+                    float w = (i == 0) ? Mathf.Round(48f * scale) : ((i == 1) ? Mathf.Round(66f * scale) : Mathf.Round(76f * scale));
+                    Rect cr = new Rect(x, row1Y, w, ch1);
                     bool hover = !s_pointerOnStickyTooltip && cr.Contains(mouse);
-                    if (hover) SetHoverTooltip(fTips[i], cr);
-                    if (DrawMiniBtn(cr, filters[i], hover, s_timewarpFilter == filterKeys[i], scale))
+                    if (hover) SetHoverTooltip(tierTips[i], cr);
+                    if (DrawFilterChip(cr, tierLabels[i], hover, string.Equals(s_timewarpTierFilter, tierKeys[i], StringComparison.OrdinalIgnoreCase), scale))
                     {
-                        s_timewarpFilter = filterKeys[i];
-                        s_scroll = Vector2.zero;
-                        ClearTooltipState();
+                        s_timewarpTierFilter = tierKeys[i];
+                        ResetScrollOnFilterChange();
+                    }
+                    x += w + fGap;
+                }
+
+                if (BgGameTracker.LobbyRaces.Count > 0)
+                {
+                    x += Mathf.Round(2f * scale);
+                    float lobbyW = Mathf.Round(62f * scale);
+                    Rect lr = new Rect(x, row1Y, lobbyW, ch1);
+                    bool lHover = !s_pointerOnStickyTooltip && lr.Contains(mouse);
+                    if (lHover)
+                    {
+                        SetHoverTooltip(
+                            s_timewarpOnlyLobby
+                                ? ModEntry.Loc("Показаны карты рас лобби + нейтральные (клик — показать все)", "Showing lobby-tribe + neutral cards (click for all)")
+                                : ModEntry.Loc("Показаны все расы (клик — оставить расы лобби + нейтральные)", "Showing all tribes (click for lobby + neutral)"),
+                            lr);
+                    }
+                    if (DrawFilterChip(lr, ModEntry.Loc("Лобби", "Lobby"), lHover, s_timewarpOnlyLobby, scale))
+                    {
+                        s_timewarpOnlyLobby = !s_timewarpOnlyLobby;
+                        ResetScrollOnFilterChange();
+                    }
+                    x += lobbyW + fGap;
+                }
+
+                int shown;
+                int total;
+                CountFilteredTimewarped(out shown, out total);
+                float countW = viewRect.xMax - x;
+                if (countW >= Mathf.Round(24f * scale))
+                {
+                    DrawFilterCountLabel(new Rect(x, row1Y, countW, ch1), shown, total, scale);
+                }
+
+                // Row 2: Ultra-compact Type chips (All | Minion | Spell | HP | S15)
+                float row2Y = row1Y + ch1 + fGap;
+                float ch2 = Mathf.Round(19f * scale);
+                string[] typeKeys = new string[] { "all", "minion", "spell", "hp", "s15" };
+                string[] typeLabels = new string[] {
+                    ModEntry.Loc("Все", "All"),
+                    ModEntry.Loc("Сущ.", "Minion"),
+                    ModEntry.Loc("Закл.", "Spell"),
+                    ModEntry.Loc("Сила", "HP"),
+                    "S15"
+                };
+                string[] typeTips = new string[] {
+                    ModEntry.Loc("Все типы карт Хрономалии", "All Timewarped card types"),
+                    ModEntry.Loc("Только существа Хрономалии", "Timewarped minions only"),
+                    ModEntry.Loc("Только заклинания Хрономалии", "Timewarped tavern spells only"),
+                    ModEntry.Loc("Заклинания «Сила ...», дающие 2-ю силу героя", "\"Power of ...\" spells granting a 2nd Hero Power"),
+                    ModEntry.Loc("Новые карты Хрономалии сезона 15 (патч 37.2)", "Brand-new Season 15 (Patch 37.2) Timewarped cards")
+                };
+                float twW = (viewRect.width - fGap * 4f) / 5f;
+                for (int i = 0; i < 5; i++)
+                {
+                    Rect tr = new Rect(viewRect.x + i * (twW + fGap), row2Y, twW, ch2);
+                    bool hover = !s_pointerOnStickyTooltip && tr.Contains(mouse);
+                    if (hover) SetHoverTooltip(typeTips[i], tr);
+                    if (DrawFilterChip(tr, typeLabels[i], hover, string.Equals(s_timewarpTypeFilter, typeKeys[i], StringComparison.OrdinalIgnoreCase), scale))
+                    {
+                        s_timewarpTypeFilter = typeKeys[i];
+                        ResetScrollOnFilterChange();
                     }
                 }
+
+                extra = ch1 + fGap + ch2 + fGap;
+            }
+            else
+            {
+                // Heroes Tier filter row: All | S | A | B | C/D + count
+                float rowY = viewRect.y + btnH + fGap;
+                float ch = Mathf.Round(21f * scale);
+                float x = viewRect.x;
+
+                string[] hKeys = new string[] { "all", "S", "A", "B", "CD" };
+                string[] hLabels = new string[] {
+                    ModEntry.Loc("Все", "All"),
+                    "S",
+                    "A",
+                    "B",
+                    "C/D"
+                };
+                string[] hTips = new string[] {
+                    ModEntry.Loc("Показать все тиры героев", "Show all hero tiers"),
+                    ModEntry.Loc("Тир S — лучшие герои меты", "Tier S — top meta heroes"),
+                    ModEntry.Loc("Тир A — сильные герои", "Tier A — strong heroes"),
+                    ModEntry.Loc("Тир B — средние герои", "Tier B — average heroes"),
+                    ModEntry.Loc("Тир C/D — слабые и ситуативные герои", "Tier C/D — lower-tier & situational heroes")
+                };
+
+                for (int i = 0; i < 5; i++)
+                {
+                    float w = (i == 0) ? Mathf.Round(50f * scale) : ((i == 4) ? Mathf.Round(48f * scale) : Mathf.Round(38f * scale));
+                    Rect hr = new Rect(x, rowY, w, ch);
+                    bool hover = !s_pointerOnStickyTooltip && hr.Contains(mouse);
+                    if (hover) SetHoverTooltip(hTips[i], hr);
+                    if (DrawFilterChip(hr, hLabels[i], hover, string.Equals(s_heroTierFilter, hKeys[i], StringComparison.OrdinalIgnoreCase), scale))
+                    {
+                        s_heroTierFilter = hKeys[i];
+                        ResetScrollOnFilterChange();
+                    }
+                    x += w + fGap;
+                }
+
+                int shown;
+                int total;
+                CountFilteredHeroes(out shown, out total);
+                float countW = viewRect.xMax - x;
+                if (countW >= Mathf.Round(24f * scale))
+                {
+                    DrawFilterCountLabel(new Rect(x, rowY, countW, ch), shown, total, scale);
+                }
+
                 extra = ch + fGap;
             }
             return btnH + Mathf.Round(7f * scale) + extra;
@@ -3766,8 +4161,7 @@ namespace SpeedMod
             for (int i = 0; i < comps.Count; i++)
             {
                 BgCompEntry c = comps[i];
-                if (s_compsOnlyLobby && BgGameTracker.LobbyRaces.Count > 0 &&
-                    c.PrimaryTribe > 0 && c.PrimaryTribe != 26 && !BgGameTracker.LobbyRaces.Contains(c.PrimaryTribe))
+                if (!MatchesCompFilter(c, s_compsTierFilter, s_compsOnlyLobby, BgGameTracker.LobbyRaces))
                 {
                     continue;
                 }
@@ -3835,10 +4229,14 @@ namespace SpeedMod
                 y += cardH + Mathf.Round(7f * scale);
             }
 
-            if (y == startY && !measureOnly)
+            if (y == startY)
             {
-                s_mutedStyle.normal.textColor = ColTextMuted;
-                GUI.Label(new Rect(0f, startY + 8f, width, 30f), ModEntry.Loc("Нет компов под текущий фильтр.", "No comps match this filter."), s_mutedStyle);
+                if (!measureOnly)
+                {
+                    s_mutedStyle.normal.textColor = ColTextMuted;
+                    GUI.Label(new Rect(0f, startY + 8f, width, 30f), ModEntry.Loc("Нет компов под текущий фильтр.", "No comps match this filter."), s_mutedStyle);
+                }
+                y += 38f;
             }
             return y - startY;
         }
@@ -4106,35 +4504,40 @@ namespace SpeedMod
             s_bodyStyle.fontSize = Mathf.RoundToInt(10.5f * scale);
             s_mutedStyle.fontSize = Mathf.RoundToInt(9.5f * scale);
 
+            int shownCount;
+            int totalCount;
+            CountFilteredUnique(out shownCount, out totalCount);
+            float hdrH = Mathf.Round(16f * scale);
+            if (!measureOnly && IsRowInViewport(y, hdrH, viewH, scale))
+            {
+                string kindTitle;
+                if (string.Equals(s_uniqueKind, "All", StringComparison.OrdinalIgnoreCase)) kindTitle = ModEntry.Loc("Все категории", "All categories");
+                else if (string.Equals(s_uniqueKind, "T7", StringComparison.OrdinalIgnoreCase)) kindTitle = ModEntry.Loc("Тир 7", "Tier 7");
+                else if (string.Equals(s_uniqueKind, "Buddy", StringComparison.OrdinalIgnoreCase)) kindTitle = ModEntry.Loc("Бадди", "Buddies");
+                else if (string.Equals(s_uniqueKind, "Prize", StringComparison.OrdinalIgnoreCase)) kindTitle = ModEntry.Loc("Призы Новолуния", "Darkmoon Prizes");
+                else if (string.Equals(s_uniqueKind, "Quest", StringComparison.OrdinalIgnoreCase)) kindTitle = ModEntry.Loc("Награды за квесты", "Quest Rewards");
+                else kindTitle = ModEntry.Loc("Механики S15", "S15 Keywords");
+
+                StringBuilder hsb = new StringBuilder();
+                hsb.Append(kindTitle).Append(" · ").Append(shownCount.ToString(CultureInfo.InvariantCulture));
+                if (shownCount != totalCount)
+                {
+                    hsb.Append(" / ").Append(totalCount.ToString(CultureInfo.InvariantCulture));
+                }
+                s_mutedStyle.normal.textColor = ColTextMuted;
+                GUI.Label(new Rect(Mathf.Round(2f * scale), y, width - Mathf.Round(4f * scale), hdrH), hsb.ToString(), s_mutedStyle);
+            }
+            y += hdrH + Mathf.Round(4f * scale);
+
+            int rendered = 0;
             for (int i = 0; i < all.Count; i++)
             {
                 BgUniqueCardEntry u = all[i];
-                if (!string.Equals(u.Kind, s_uniqueKind, StringComparison.OrdinalIgnoreCase))
+                if (!MatchesUniqueFilter(u, s_uniqueKind, s_buddiesOnlyLobby, BgGameTracker.LobbyRaces, BgGameTracker.LobbyHeroCardIds))
                 {
                     continue;
                 }
-
-                if ((s_uniqueKind == "T7" || s_uniqueKind == "S15") && BgGameTracker.LobbyRaces.Count > 0 && u.Races != null && u.Races.Count > 0)
-                {
-                    bool raceMatch = false;
-                    for (int r = 0; r < u.Races.Count; r++)
-                    {
-                        if (u.Races[r] == 0 || u.Races[r] == 26 || BgGameTracker.LobbyRaces.Contains(u.Races[r]))
-                        {
-                            raceMatch = true;
-                            break;
-                        }
-                    }
-                    if (!raceMatch) continue;
-                }
-
-                if (s_uniqueKind == "Buddy" && s_buddiesOnlyLobby && BgGameTracker.LobbyHeroCardIds.Count > 0)
-                {
-                    if (string.IsNullOrEmpty(u.OwnerHeroCardId) || !BgGameTracker.LobbyHeroCardIds.Contains(u.OwnerHeroCardId))
-                    {
-                        continue;
-                    }
-                }
+                rendered++;
 
                 string pillLbl = u.Tier > 0 ? ("T" + u.Tier.ToString(CultureInfo.InvariantCulture)) : u.Kind;
                 string meta = string.Empty;
@@ -4226,10 +4629,14 @@ namespace SpeedMod
                 y += cardH + Mathf.Round(6f * scale);
             }
 
-            if (y == startY && !measureOnly)
+            if (rendered == 0)
             {
-                s_mutedStyle.normal.textColor = ColTextMuted;
-                GUI.Label(new Rect(0f, startY + 8f, width, 30f), ModEntry.Loc("Нет карт в этом фильтре.", "No cards match this filter."), s_mutedStyle);
+                if (!measureOnly)
+                {
+                    s_mutedStyle.normal.textColor = ColTextMuted;
+                    GUI.Label(new Rect(0f, y + 4f, width, 30f), ModEntry.Loc("Нет карт в этом фильтре.", "No cards match this filter."), s_mutedStyle);
+                }
+                y += 34f;
             }
             return y - startY;
         }
@@ -4284,31 +4691,7 @@ namespace SpeedMod
 
         private static bool MatchesTimewarpFilter(BgTimewarpEntry tw)
         {
-            if (tw == null) return false;
-            if (s_timewarpFilter == "all") return true;
-            if (s_timewarpFilter == "minor") return tw.Turn <= 6 || string.Equals(tw.WarpTier, "Minor", StringComparison.OrdinalIgnoreCase);
-            if (s_timewarpFilter == "major") return tw.Turn >= 9 || string.Equals(tw.WarpTier, "Major", StringComparison.OrdinalIgnoreCase);
-            if (s_timewarpFilter == "hp") return string.Equals(tw.CardKind, "HeroPower", StringComparison.OrdinalIgnoreCase);
-            if (s_timewarpFilter == "s15") return tw.IsNewS15;
-            if (!BgGameTracker.InBgMatch) return true;
-            if (BgGameTracker.Turn <= 6) return tw.Turn <= 6 || string.Equals(tw.WarpTier, "Minor", StringComparison.OrdinalIgnoreCase);
-            return tw.Turn >= 9 || string.Equals(tw.WarpTier, "Major", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static bool MatchesLobbyRaces(List<int> races)
-        {
-            if (BgGameTracker.LobbyRaces.Count == 0 || races == null || races.Count == 0)
-            {
-                return true;
-            }
-            for (int i = 0; i < races.Count; i++)
-            {
-                if (races[i] == 0 || races[i] == 26 || BgGameTracker.LobbyRaces.Contains(races[i]))
-                {
-                    return true;
-                }
-            }
-            return false;
+            return MatchesTimewarpEntry(tw, s_timewarpTierFilter, s_timewarpTypeFilter, s_timewarpOnlyLobby, BgGameTracker.LobbyRaces);
         }
 
         private static float RenderTimewarped(float width, float scale, Vector2 mouse, float startY, Rect viewportScreenRect, bool measureOnly)
@@ -4359,7 +4742,7 @@ namespace SpeedMod
 
                     if (!activePass)
                     {
-                        if (!MatchesTimewarpFilter(tw) || !MatchesLobbyRaces(tw.Races))
+                        if (!MatchesTimewarpFilter(tw))
                         {
                             continue;
                         }
@@ -4623,15 +5006,31 @@ namespace SpeedMod
             List<BgHeroEntry> heroes = GetSortedHeroes();
             if (heroes.Count > 0)
             {
+                int matchedHeroes;
+                int totalHeroes;
+                CountFilteredHeroes(out matchedHeroes, out totalHeroes);
+
                 float secH = Mathf.Round(20f * scale);
                 if (!measureOnly && IsRowInViewport(y, secH, viewH, scale))
                 {
-                    string secTitle = BgGameTracker.LobbyRaces.Count > 0
-                        ? (ModEntry.Loc("Тир-лист героев под лобби (", "Lobby Hero Tier List (") + heroes.Count.ToString(CultureInfo.InvariantCulture) + ")")
-                        : (ModEntry.Loc("Тир-лист героев (", "Hero Tier List (") + heroes.Count.ToString(CultureInfo.InvariantCulture) + ")");
+                    StringBuilder secSb = new StringBuilder();
+                    secSb.Append(BgGameTracker.LobbyRaces.Count > 0
+                        ? ModEntry.Loc("Тир-лист героев под лобби", "Lobby Hero Tier List")
+                        : ModEntry.Loc("Тир-лист героев", "Hero Tier List"));
+                    if (!string.Equals(s_heroTierFilter, "all", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string tLbl = string.Equals(s_heroTierFilter, "CD", StringComparison.OrdinalIgnoreCase) ? "C/D" : s_heroTierFilter;
+                        secSb.Append(" · ").Append(tLbl)
+                             .Append(" (").Append(matchedHeroes.ToString(CultureInfo.InvariantCulture))
+                             .Append("/").Append(totalHeroes.ToString(CultureInfo.InvariantCulture)).Append(")");
+                    }
+                    else
+                    {
+                        secSb.Append(" (").Append(totalHeroes.ToString(CultureInfo.InvariantCulture)).Append(")");
+                    }
                     s_sectionStyle.fontSize = Mathf.RoundToInt(11f * scale);
                     s_sectionStyle.normal.textColor = ColChampagneBright;
-                    GUI.Label(new Rect(Mathf.Round(2f * scale), y, width - Mathf.Round(4f * scale), secH), secTitle, s_sectionStyle);
+                    GUI.Label(new Rect(Mathf.Round(2f * scale), y, width - Mathf.Round(4f * scale), secH), secSb.ToString(), s_sectionStyle);
                 }
                 y += secH + Mathf.Round(5f * scale);
 
@@ -4647,9 +5046,15 @@ namespace SpeedMod
                 s_sectionStyle.fontSize = Mathf.RoundToInt(11.5f * scale);
                 s_mutedStyle.fontSize = Mathf.RoundToInt(9.5f * scale);
 
+                int shownHeroes = 0;
                 for (int i = 0; i < heroes.Count; i++)
                 {
                     BgHeroEntry h = heroes[i];
+                    if (!MatchesHeroTierFilter(h, s_heroTierFilter))
+                    {
+                        continue;
+                    }
+                    shownHeroes++;
                     if (!measureOnly && IsRowInViewport(y, rowH, viewH, scale))
                     {
                         bool isLocalHero = hero != null && string.Equals(h.CardId, hero.CardId, StringComparison.OrdinalIgnoreCase);
@@ -4712,6 +5117,16 @@ namespace SpeedMod
                     }
 
                     y += rowH + Mathf.Round(5f * scale);
+                }
+
+                if (shownHeroes == 0)
+                {
+                    if (!measureOnly)
+                    {
+                        s_mutedStyle.normal.textColor = ColTextMuted;
+                        GUI.Label(new Rect(0f, y, width, 24f), ModEntry.Loc("Нет героев в этом тире.", "No heroes match this tier."), s_mutedStyle);
+                    }
+                    y += 28f;
                 }
             }
             else if (hero == null && anom == null)
@@ -5514,6 +5929,27 @@ namespace SpeedMod
                 ? ColTealBright
                 : (hovered ? ColTextPrimary : ColTextMuted);
             GUI.Label(r, text, s_tabStyle);
+
+            if (!s_pointerOnStickyTooltip && Event.current != null && Event.current.type == EventType.MouseUp && Event.current.button == 0 && r.Contains(Event.current.mousePosition))
+            {
+                Event.current.Use();
+                return true;
+            }
+            return false;
+        }
+
+        private static bool DrawFilterChip(Rect r, string text, bool hovered, bool active, float scale)
+        {
+            GUIStyle st = active ? s_tabActiveStyle : (hovered ? s_tabHoverStyle : s_tabNormalStyle);
+            DrawSurface(r, st);
+            TextClipping prevClip = s_tabStyle.clipping;
+            s_tabStyle.clipping = TextClipping.Clip;
+            s_tabStyle.fontSize = Mathf.RoundToInt(9.8f * scale);
+            s_tabStyle.normal.textColor = active
+                ? ColTealBright
+                : (hovered ? ColTextPrimary : ColTextMuted);
+            GUI.Label(r, text, s_tabStyle);
+            s_tabStyle.clipping = prevClip;
 
             if (!s_pointerOnStickyTooltip && Event.current != null && Event.current.type == EventType.MouseUp && Event.current.button == 0 && r.Contains(Event.current.mousePosition))
             {
