@@ -91,6 +91,7 @@ namespace SpeedModCore
         public float OverlayOpacity = 0.95f;
         public float OverlayScale = 1.0f;
         public bool ShowOpponentMemory = true;
+        public bool ShowHoverBoards = true;
         public bool ShowPingOverlay = true;
         public string Language = "auto";
         public float OverlayX = 0.78f;
@@ -179,6 +180,7 @@ namespace SpeedModCore
                 config.OverlayOpacity = ReadFloat(text, "OverlayOpacity", config.OverlayOpacity);
                 config.OverlayScale = ReadFloat(text, "OverlayScale", config.OverlayScale);
                 config.ShowOpponentMemory = ReadBool(text, "ShowOpponentMemory", config.ShowOpponentMemory);
+                config.ShowHoverBoards = ReadBool(text, "ShowHoverBoards", config.ShowHoverBoards);
                 config.ShowPingOverlay = ReadBool(text, "ShowPingOverlay", config.ShowPingOverlay);
                 config.Language = ReadString(text, "Language", config.Language);
                 config.OverlayX = ReadFloat(text, "OverlayX", config.OverlayX);
@@ -240,7 +242,7 @@ namespace SpeedModCore
             bool needsOverlay = !HasProperty(text, "ShowOverlay") || !HasProperty(text, "OverlayX") || !HasProperty(text, "OverlayY");
             bool needsBg = !HasProperty(text, "ShowBgHelper") || !HasProperty(text, "KeyBgPanel") || !HasProperty(text, "BgPanelX");
             bool needsLang = !HasProperty(text, "Language");
-            bool needsOverlayOpts = !HasProperty(text, "LockOverlayPosition") || !HasProperty(text, "OverlayOpacity") || !HasProperty(text, "OverlayScale") || !HasProperty(text, "ShowOpponentMemory") || !HasProperty(text, "ShowPingOverlay");
+            bool needsOverlayOpts = !HasProperty(text, "LockOverlayPosition") || !HasProperty(text, "OverlayOpacity") || !HasProperty(text, "OverlayScale") || !HasProperty(text, "ShowOpponentMemory") || !HasProperty(text, "ShowHoverBoards") || !HasProperty(text, "ShowPingOverlay");
             bool needsAutoSpeed = !HasProperty(text, "AutoSpeed") || !HasProperty(text, "AutoMenuSpeed") || !HasProperty(text, "AutoShopSpeed") || !HasProperty(text, "AutoCombatSpeed") || !HasProperty(text, "CombatRampSeconds");
             if (!needsKey && !needsRange && !needsOverlay && !needsBg && !needsLang && !needsOverlayOpts && !needsAutoSpeed)
             {
@@ -275,6 +277,7 @@ namespace SpeedModCore
             sb.Append("    \"OverlayOpacity\": ").Append(Format(OverlayOpacity)).Append(",\n");
             sb.Append("    \"OverlayScale\": ").Append(Format(OverlayScale)).Append(",\n");
             sb.Append("    \"ShowOpponentMemory\": ").Append(ShowOpponentMemory ? "true" : "false").Append(",\n");
+            sb.Append("    \"ShowHoverBoards\": ").Append(ShowHoverBoards ? "true" : "false").Append(",\n");
             sb.Append("    \"ShowPingOverlay\": ").Append(ShowPingOverlay ? "true" : "false").Append(",\n");
             sb.Append("    \"Language\": \"").Append(Escape(Language)).Append("\",\n");
             sb.Append("    \"OverlayX\": ").Append(FormatFloat4(OverlayX)).Append(",\n");
@@ -340,7 +343,7 @@ namespace SpeedModCore
     /// </summary>
     public static class InstallerCore
     {
-        public const string AppVersion = "2.5.1";
+        public const string AppVersion = "2.5.2";
         public const string ModAssemblyFile = "SpeedMod.dll";
         public const string ModEntryTypeName = "SpeedMod.ModEntry";
         public const string ModTickMethodName = "Tick";
