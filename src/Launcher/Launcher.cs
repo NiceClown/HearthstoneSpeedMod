@@ -116,6 +116,7 @@ namespace SpeedModLauncher
         private readonly DarkToggle _showBgHelperToggle = new DarkToggle();
         private readonly DarkToggle _showStatusToggle = new DarkToggle();
         private readonly DarkToggle _showOpponentMemoryToggle = new DarkToggle();
+        private readonly DarkToggle _showHoverBoardsToggle = new DarkToggle();
         private readonly DarkToggle _showPingOverlayToggle = new DarkToggle();
         private readonly DarkToggle _lockOverlayToggle = new DarkToggle();
         private readonly Label _scaleLabel = new Label();
@@ -867,8 +868,8 @@ namespace SpeedModLauncher
             // Card 1: Overlay toggles, scale, opacity, steppers, tray & reset pos
             _overlayCard.GoldHeaderAccent = true;
             _overlayCard.Location = new Point(margin, 16);
-            _overlayCard.Size = new Size(cardW, 270);
-            _overlayCard.DividerY = 148;
+            _overlayCard.Size = new Size(cardW, 282);
+            _overlayCard.DividerY = 169;
             page.Controls.Add(_overlayCard);
 
             int col1X = 18;
@@ -878,24 +879,25 @@ namespace SpeedModLauncher
             DarkToggle[] grid = new DarkToggle[]
             {
                 _showOverlayToggle, _showOpponentMemoryToggle,
-                _showBgHelperToggle, _showPingOverlayToggle,
-                _showStatusToggle, _lockOverlayToggle
+                _showBgHelperToggle, _showHoverBoardsToggle,
+                _showStatusToggle, _showPingOverlayToggle,
+                _lockOverlayToggle
             };
             for (int i = 0; i < grid.Length; i++)
             {
-                grid[i].Location = new Point(i % 2 == 0 ? col1X : col2X, 42 + (i / 2) * 34);
+                grid[i].Location = new Point(i % 2 == 0 ? col1X : col2X, 39 + (i / 2) * 31);
                 grid[i].Size = new Size(colW, 24);
                 grid[i].CheckedChanged += delegate { ApplyQuickControlChange(); };
                 _overlayCard.Controls.Add(grid[i]);
             }
 
-            // Row 4: Overlay Scale & Opacity sliders
-            StyleLabel(_scaleLabel, _overlayCard, 18, 168, 114, 20, 8.75f, Theme.TextMuted);
+            // Row 5: Overlay Scale & Opacity sliders
+            StyleLabel(_scaleLabel, _overlayCard, 18, 187, 114, 20, 8.75f, Theme.TextMuted);
 
             _scaleSlider.MinValue = 0.75f;
             _scaleSlider.MaxValue = 1.40f;
             _scaleSlider.StepSize = 0.05f;
-            _scaleSlider.Location = new Point(134, 162);
+            _scaleSlider.Location = new Point(134, 181);
             _scaleSlider.Size = new Size(150, 30);
             _scaleSlider.ValueChanged += delegate
             {
@@ -905,16 +907,16 @@ namespace SpeedModLauncher
             _scaleSlider.DragCompleted += delegate { ApplyQuickControlChange(); };
             _overlayCard.Controls.Add(_scaleSlider);
 
-            StyleLabel(_scaleValueLabel, _overlayCard, 288, 168, 48, 20, 8.75f, Theme.GoldBright);
+            StyleLabel(_scaleValueLabel, _overlayCard, 288, 187, 48, 20, 8.75f, Theme.GoldBright);
             _scaleValueLabel.Font = new Font("Segoe UI Semibold", 8.75f);
             _scaleValueLabel.Text = "100%";
 
-            StyleLabel(_opacityLabel, _overlayCard, 356, 168, 104, 20, 8.75f, Theme.TextMuted);
+            StyleLabel(_opacityLabel, _overlayCard, 356, 187, 104, 20, 8.75f, Theme.TextMuted);
 
             _opacitySlider.MinValue = 0.35f;
             _opacitySlider.MaxValue = 1.00f;
             _opacitySlider.StepSize = 0.05f;
-            _opacitySlider.Location = new Point(462, 162);
+            _opacitySlider.Location = new Point(462, 181);
             _opacitySlider.Size = new Size(152, 30);
             _opacitySlider.ValueChanged += delegate
             {
@@ -924,12 +926,12 @@ namespace SpeedModLauncher
             _opacitySlider.DragCompleted += delegate { ApplyQuickControlChange(); };
             _overlayCard.Controls.Add(_opacitySlider);
 
-            StyleLabel(_opacityValueLabel, _overlayCard, 618, 168, 48, 20, 8.75f, Theme.GoldBright);
+            StyleLabel(_opacityValueLabel, _overlayCard, 618, 187, 48, 20, 8.75f, Theme.GoldBright);
             _opacityValueLabel.Font = new Font("Segoe UI Semibold", 8.75f);
             _opacityValueLabel.Text = "95%";
 
-            // Row 5: Steppers, Reset Pos, Minimize to Tray
-            int r5 = 216;
+            // Row 6: Steppers, Reset Pos, Minimize to Tray
+            int r5 = 228;
             StyleLabel(_stepLabel, _overlayCard, 18, r5 + 6, 44, 18, 8.75f, Theme.TextMuted);
 
             _stepStepper.MinValue = 0.25m;
@@ -988,34 +990,34 @@ namespace SpeedModLauncher
             _overlayCard.Controls.Add(_minimizeToTrayToggle);
 
             // Card 2: Hotkeys (2 rows x 3 cols)
-            _hotkeysCard.Location = new Point(margin, 300);
-            _hotkeysCard.Size = new Size(cardW, 184);
+            _hotkeysCard.Location = new Point(margin, 310);
+            _hotkeysCard.Size = new Size(cardW, 180);
             page.Controls.Add(_hotkeysCard);
 
             int keyW = 208;
             int keyGap = (cardW - 36 - keyW * 3) / 2;
-            AddKeyColumn(_hotkeysCard, 0, _keyDown, 18, 42, keyW);
-            AddKeyColumn(_hotkeysCard, 1, _keyUp, 18 + keyW + keyGap, 42, keyW);
-            AddKeyColumn(_hotkeysCard, 2, _keyReset, 18 + (keyW + keyGap) * 2, 42, keyW);
-            AddKeyColumn(_hotkeysCard, 3, _keyMax, 18, 108, keyW);
-            AddKeyColumn(_hotkeysCard, 4, _keyReconnect, 18 + keyW + keyGap, 108, keyW);
-            AddKeyColumn(_hotkeysCard, 5, _keyBgPanel, 18 + (keyW + keyGap) * 2, 108, keyW);
+            AddKeyColumn(_hotkeysCard, 0, _keyDown, 18, 40, keyW);
+            AddKeyColumn(_hotkeysCard, 1, _keyUp, 18 + keyW + keyGap, 40, keyW);
+            AddKeyColumn(_hotkeysCard, 2, _keyReset, 18 + (keyW + keyGap) * 2, 40, keyW);
+            AddKeyColumn(_hotkeysCard, 3, _keyMax, 18, 106, keyW);
+            AddKeyColumn(_hotkeysCard, 4, _keyReconnect, 18 + keyW + keyGap, 106, keyW);
+            AddKeyColumn(_hotkeysCard, 5, _keyBgPanel, 18 + (keyW + keyGap) * 2, 106, keyW);
 
             // Footer: Hint + Defaults + Save
             int saveW = 182;
             int defW = 146;
-            StyleLabel(_settingsHint, page, margin + 2, 502, cardW - saveW - defW - 24, 34, 8.5f, Theme.TextMuted);
+            StyleLabel(_settingsHint, page, margin + 2, 508, cardW - saveW - defW - 24, 34, 8.5f, Theme.TextMuted);
 
             _defaultsButton.Style = ButtonStyle.Subtle;
             _defaultsButton.Font = new Font("Segoe UI Semibold", 9.25f);
-            _defaultsButton.Location = new Point(page.Width - margin - saveW - 10 - defW, 498);
+            _defaultsButton.Location = new Point(page.Width - margin - saveW - 10 - defW, 504);
             _defaultsButton.Size = new Size(defW, 36);
             _defaultsButton.Click += delegate { ResetToDefaults(); };
             page.Controls.Add(_defaultsButton);
 
             _saveSettingsButton.Style = ButtonStyle.Secondary;
             _saveSettingsButton.Font = new Font("Segoe UI Semibold", 9.25f);
-            _saveSettingsButton.Location = new Point(page.Width - margin - saveW, 498);
+            _saveSettingsButton.Location = new Point(page.Width - margin - saveW, 504);
             _saveSettingsButton.Size = new Size(saveW, 36);
             _saveSettingsButton.Click += delegate { SaveSettings(false); };
             page.Controls.Add(_saveSettingsButton);
@@ -1395,6 +1397,10 @@ namespace SpeedModLauncher
             _toolTip.SetToolTip(_showOpponentMemoryToggle, Loc.T(
                 "Показывать исход и урон прошлого боя рядом с портретом соперника на лидерборде",
                 "Show last combat outcome & damage badge beside previous opponent on leaderboard"));
+            _showHoverBoardsToggle.Text = Loc.T("Стол соперника при наведении", "Hover opponent board popup");
+            _toolTip.SetToolTip(_showHoverBoardsToggle, Loc.T(
+                "Отключает только всплывающий стол соперника при наведении на лидерборд; выбор героя и панель БГ (F6) остаются активны",
+                "Toggles only the leaderboard hover opponent board popup while keeping Hero Picker and F6 BG panel active"));
             _showPingOverlayToggle.Text = Loc.T("Пинг сервера и регион (ms · EU)", "Server Ping & Region Overlay");
             _toolTip.SetToolTip(_showPingOverlayToggle, Loc.T(
                 "Показывать задержку до игрового сервера и регион (EU/US/ASIA) под плашкой скорости",
@@ -2379,6 +2385,7 @@ namespace SpeedModLauncher
             _showBgHelperToggle.SetCheckedSilent(cfg.ShowBgHelper);
             _showStatusToggle.SetCheckedSilent(cfg.ShowStatus);
             _showOpponentMemoryToggle.SetCheckedSilent(cfg.ShowOpponentMemory);
+            _showHoverBoardsToggle.SetCheckedSilent(cfg.ShowHoverBoards);
             _showPingOverlayToggle.SetCheckedSilent(cfg.ShowPingOverlay);
             _lockOverlayToggle.SetCheckedSilent(cfg.LockOverlayPosition);
 
@@ -2618,6 +2625,7 @@ namespace SpeedModLauncher
                 config.ShowOverlay = _showOverlayToggle.Checked;
                 config.ShowBgHelper = _showBgHelperToggle.Checked;
                 config.ShowOpponentMemory = _showOpponentMemoryToggle.Checked;
+                config.ShowHoverBoards = _showHoverBoardsToggle.Checked;
                 config.ShowPingOverlay = _showPingOverlayToggle.Checked;
                 config.LockOverlayPosition = _lockOverlayToggle.Checked;
                 config.OverlayScale = _scaleSlider.Value;

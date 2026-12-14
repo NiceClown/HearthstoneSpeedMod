@@ -31,6 +31,7 @@ namespace SpeedMod
         public float OverlayOpacity = 0.95f;
         public float OverlayScale = 1.0f;
         public bool ShowOpponentMemory = true;
+        public bool ShowHoverBoards = true;
         public bool ShowPingOverlay = true;
         public string Language = "auto";
         public float OverlayX = 0.78f;
@@ -654,6 +655,7 @@ namespace SpeedMod
                    FloatDiffers(prev.OverlayOpacity, next.OverlayOpacity) ||
                    FloatDiffers(prev.OverlayScale, next.OverlayScale) ||
                    prev.ShowOpponentMemory != next.ShowOpponentMemory ||
+                   prev.ShowHoverBoards != next.ShowHoverBoards ||
                    prev.ShowPingOverlay != next.ShowPingOverlay ||
                    !string.Equals(prev.Language, next.Language, StringComparison.OrdinalIgnoreCase) ||
                    FloatDiffers(prev.OverlayX, next.OverlayX) ||
@@ -848,6 +850,10 @@ namespace SpeedMod
                     result.KeyBgPanel = "F6";
                     result.BgPanelX = 0.015f;
                     result.BgPanelY = 0.14f;
+                }
+                if (json.IndexOf("\"ShowHoverBoards\"", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    result.ShowHoverBoards = true;
                 }
                 if (json.IndexOf("\"Language\"", StringComparison.OrdinalIgnoreCase) < 0)
                 {
