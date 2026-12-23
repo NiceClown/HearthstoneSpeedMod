@@ -161,7 +161,7 @@ namespace SpeedModCore
         public const string MirrorUrlJsDelivrTemplate = "https://cdn.jsdelivr.net/gh/NiceClown/HearthstoneSpeedMod@bg-data/bgdata_{0}.json.gz";
 
         private const int MirrorTimeoutMs = 10000;
-        private const string DefaultUserAgent = "SpeedModLauncher/2.5.1";
+        private const string DefaultUserAgent = "SpeedModLauncher/2.6.0";
         private const string UrlCardsTemplate = "https://api.hearthstonejson.com/v1/latest/{0}/cards.json";
         private const string UrlFirestoneHero50 = "https://static.zerotoheroes.com/api/bgs/hero-stats/mmr-50/last-patch/overview-from-hourly.gz.json";
         private const string UrlFirestoneHero100 = "https://static.zerotoheroes.com/api/bgs/hero-stats/mmr-100/last-patch/overview-from-hourly.gz.json";

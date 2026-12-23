@@ -33,7 +33,7 @@ namespace SpeedModLauncher
 
     internal sealed class MainForm : Form
     {
-        // Window frame geometry (borderless quiet Apple dark glass window)
+        // Window frame geometry (borderless launcher)
         private const int FrameW = 1;
         private const int TitleH = 50;
         private const int SideW = 206;
@@ -403,7 +403,7 @@ namespace SpeedModLauncher
             g.PixelOffsetMode = pm;
         }
 
-        /// <summary>Quiet matte obsidian window surface, 1px hairline borders, sidebar separator and top-left Apple brand.</summary>
+        /// <summary>Cached launcher background, separators and wordmark.</summary>
         private Bitmap BuildBackdrop()
         {
             int w = 940;
@@ -414,20 +414,20 @@ namespace SpeedModLauncher
                 Skin.HighQuality(g);
                 Rectangle full = new Rectangle(0, 0, w, h);
 
-                // 1. Base matte obsidian
+                // 1. Base
                 using (SolidBrush bg = new SolidBrush(Theme.Bg))
                 {
                     g.FillRectangle(bg, full);
                 }
 
-                // 2. Top bar: quiet matte obsidian
+                // 2. Title bar
                 Rectangle title = new Rectangle(0, 0, w, TitleH);
-                using (LinearGradientBrush tb = new LinearGradientBrush(title, Color.FromArgb(20, 20, 23), Color.FromArgb(15, 15, 17), 90f))
+                using (LinearGradientBrush tb = new LinearGradientBrush(title, Color.FromArgb(25, 47, 74), Color.FromArgb(8, 20, 39), 90f))
                 {
                     g.FillRectangle(tb, title);
                 }
 
-                // 3. Sidebar surface (#0F0F11 from bg_wood.jpg or procedural fallback)
+                // 3. Sidebar surface (bg_wood.jpg or procedural fallback)
                 Bitmap sideBg = Skin.Cover("bg_wood.jpg", SideRect.Width, SideRect.Height);
                 if (sideBg != null)
                 {
@@ -438,7 +438,7 @@ namespace SpeedModLauncher
                     Skin.PaintProcSidebar(g, SideRect);
                 }
 
-                // 4. Content surface (#141416 from bg_content.jpg or procedural fallback)
+                // 4. Content surface (bg_content.jpg or procedural fallback)
                 Bitmap content = Skin.Cover("bg_content.jpg", ContentRect.Width, ContentRect.Height);
                 if (content != null)
                 {
@@ -450,12 +450,12 @@ namespace SpeedModLauncher
                 }
 
                 // 5. Whisper-thin 1px separators & outer hairline rim
-                using (Pen sep = new Pen(Color.FromArgb(20, 255, 255, 255), 1f))
+                using (Pen sep = new Pen(Theme.GoldBorder, 1f))
                 {
                     g.DrawLine(sep, 1, TitleH - 1, w - 2, TitleH - 1);
                     g.DrawLine(sep, SideRect.Right, TitleH, SideRect.Right, h - 2);
                 }
-                using (Pen outer = new Pen(Color.FromArgb(24, 255, 255, 255), 1f))
+                using (Pen outer = new Pen(Theme.CardBorder, 1f))
                 {
                     g.DrawRectangle(outer, 0, 0, w - 1, h - 1);
                 }
@@ -464,7 +464,7 @@ namespace SpeedModLauncher
                     g.DrawLine(topSpec, 1, 0, w - 2, 0);
                 }
 
-                // 6. Top-left logo squircle + clean sans-serif brand + whisper-quiet version pill
+                // 6. Hourglass emblem, wordmark and version
                 Bitmap logo = Skin.Scaled("logo.png", 32, 32);
                 if (logo != null)
                 {
@@ -475,10 +475,10 @@ namespace SpeedModLauncher
                     Skin.DrawLogoFallback(g, new RectangleF(18f, 9f, 32f, 32f));
                 }
 
-                Font brandFont = Skin.BodySemibold(13.5f);
+                Font brandFont = Skin.Display(13.5f);
                 Size brandSz = Skin.Measure(g, "SpeedMod", brandFont);
                 Skin.DrawText(g, "SpeedMod", brandFont, new Rectangle(58, 0, brandSz.Width + 6, TitleH),
-                    Theme.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                    Theme.GoldBright, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
 
                 string ver = "v" + InstallerCore.AppVersion;
                 Font vf = Skin.Body(8f);
@@ -488,7 +488,7 @@ namespace SpeedModLauncher
                 int vy = (TitleH - vh) / 2 + 1;
                 RectangleF vRect = new RectangleF(vx + 0.5f, vy + 0.5f, vw - 1f, vh - 1f);
                 using (GraphicsPath vp = Theme.RoundedRect(vRect, vh * 0.5f))
-                using (SolidBrush vbg = new SolidBrush(Color.FromArgb(32, 32, 37)))
+                using (SolidBrush vbg = new SolidBrush(Color.FromArgb(24, 46, 70)))
                 using (Pen vrim = new Pen(Color.FromArgb(24, 255, 255, 255), 1f))
                 {
                     g.FillPath(vbg, vp);
@@ -536,8 +536,8 @@ namespace SpeedModLauncher
             _headerSpeedBadge.ShowDot = true;
             _headerSpeedBadge.DotColor = Theme.Green;
             _headerSpeedBadge.Look = PillLook.TealPlate;
-            _headerSpeedBadge.FillColor = Color.FromArgb(20, 48, 46);
-            _headerSpeedBadge.BorderColor = Color.FromArgb(92, 48, 196, 158);
+            _headerSpeedBadge.FillColor = Color.FromArgb(12, 55, 94);
+            _headerSpeedBadge.BorderColor = Color.FromArgb(190, 64, 176, 254);
             _headerSpeedBadge.ForeColor = Color.FromArgb(224, 245, 238);
             _headerSpeedBadge.Font = new Font("Segoe UI Semibold", 8.5f);
             _headerSpeedBadge.Size = new Size(78, 28);
@@ -640,7 +640,7 @@ namespace SpeedModLauncher
 
             page.Paint += delegate(object s, PaintEventArgs e)
             {
-                using (Pen vp = new Pen(Color.FromArgb(20, 255, 255, 255), 1f))
+                using (Pen vp = new Pen(Color.FromArgb(95, 226, 174, 100), 1f))
                 {
                     e.Graphics.DrawLine(vp, 504, 498, 504, 528);
                 }
@@ -2861,7 +2861,7 @@ namespace SpeedModLauncher
             bool sel = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
             if (sel)
             {
-                using (SolidBrush br = new SolidBrush(Color.FromArgb(40, 40, 46)))
+                using (SolidBrush br = new SolidBrush(Color.FromArgb(35, 69, 105)))
                 {
                     e.Graphics.FillRectangle(br, e.Bounds);
                 }
@@ -2872,7 +2872,7 @@ namespace SpeedModLauncher
             }
             else
             {
-                using (SolidBrush br = new SolidBrush(e.Index % 2 == 0 ? Theme.InputBg : Color.FromArgb(24, 24, 27)))
+                using (SolidBrush br = new SolidBrush(e.Index % 2 == 0 ? Theme.InputBg : Color.FromArgb(16, 34, 55)))
                 {
                     e.Graphics.FillRectangle(br, e.Bounds);
                 }

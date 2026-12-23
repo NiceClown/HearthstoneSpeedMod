@@ -96,7 +96,7 @@ foreach ($file in @($unityCore, $unityInput, $unityJson, $unityImgui, $unityText
     if (-not (Test-Path $file)) { throw "Missing build dependency: $file" }
 }
 
-# Hearthstone-style UI art (see tools/slice_assets.ps1). Every file in
+# Hearthstone-style UI art (see tools/tavern_skin.py). Every file in
 # src\Assets\ui\launcher is embedded into SpeedModLauncher.exe as
 # ui.launcher.<file>; every file in src\Assets\ui\capsule into SpeedMod.dll as
 # ui.capsule.<file>.

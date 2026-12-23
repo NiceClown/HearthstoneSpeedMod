@@ -58,34 +58,34 @@ namespace SpeedModLauncher
             }
         }
 
-        // Apple matte obsidian & graphite palette
-        public static readonly Color Bg = Color.FromArgb(20, 20, 22);           // #141416
-        public static readonly Color HeaderBg = Color.FromArgb(17, 17, 19);     // #111113
-        public static readonly Color SidebarBg = Color.FromArgb(15, 15, 17);    // #0F0F11
-        public static readonly Color CardBg = Color.FromArgb(27, 27, 30);       // #1B1B1E
-        public static readonly Color CardBorder = Color.FromArgb(22, 255, 255, 255);
-        public static readonly Color CardBorderSolid = Color.FromArgb(44, 44, 48);
-        public static readonly Color InputBg = Color.FromArgb(20, 20, 22);      // #141416
-        public static readonly Color InputBorder = Color.FromArgb(26, 255, 255, 255);
+        // Midnight blue, brass and ice
+        public static readonly Color Bg = Color.FromArgb(12, 25, 43);
+        public static readonly Color HeaderBg = Color.FromArgb(16, 31, 53);
+        public static readonly Color SidebarBg = Color.FromArgb(7, 20, 41);
+        public static readonly Color CardBg = Color.FromArgb(20, 38, 61);
+        public static readonly Color CardBorder = Color.FromArgb(132, 102, 68);
+        public static readonly Color CardBorderSolid = Color.FromArgb(102, 84, 62);
+        public static readonly Color InputBg = Color.FromArgb(9, 23, 41);
+        public static readonly Color InputBorder = Color.FromArgb(64, 90, 118);
 
-        public static readonly Color TextPrimary = Color.FromArgb(245, 245, 247); // #F5F5F7
-        public static readonly Color TextMuted = Color.FromArgb(152, 152, 157);   // #98989D
-        public static readonly Color TextDim = Color.FromArgb(110, 110, 115);     // #6E6E73
+        public static readonly Color TextPrimary = Color.FromArgb(255, 245, 221);
+        public static readonly Color TextMuted = Color.FromArgb(177, 198, 219);
+        public static readonly Color TextDim = Color.FromArgb(141, 166, 192);
 
-        public static readonly Color Gold = Color.FromArgb(216, 177, 104);        // #D8B168 muted champagne
-        public static readonly Color GoldBright = Color.FromArgb(234, 199, 132);  // #EAC784 soft champagne
+        public static readonly Color Gold = Color.FromArgb(240, 184, 96);
+        public static readonly Color GoldBright = Color.FromArgb(255, 218, 137);
         public static readonly Color GoldBg = Color.FromArgb(38, 34, 26);
         public static readonly Color GoldBorder = Color.FromArgb(182, 148, 86);
 
-        public static readonly Color Teal = Color.FromArgb(34, 168, 159);         // #22A89F serene chrono-teal
-        public static readonly Color TealHover = Color.FromArgb(56, 204, 196);    // #38CCC4
-        public static readonly Color TealDown = Color.FromArgb(24, 134, 128);     // #188680
+        public static readonly Color Teal = Color.FromArgb(35, 139, 219);
+        public static readonly Color TealHover = Color.FromArgb(84, 202, 255);
+        public static readonly Color TealDown = Color.FromArgb(21, 91, 154);
 
         public static readonly Color Blue = Teal;
         public static readonly Color BlueHover = TealHover;
         public static readonly Color BlueDown = TealDown;
 
-        public static readonly Color Green = Color.FromArgb(48, 209, 88);         // #30D158 Apple green
+        public static readonly Color Green = Color.FromArgb(85, 226, 161);
         public static readonly Color GreenSoft = Color.FromArgb(126, 196, 148);   // calm sage for status metadata
         public static readonly Color Amber = Color.FromArgb(245, 179, 76);        // #F5B34C soft amber
         public static readonly Color Red = Color.FromArgb(245, 108, 102);         // #F56C66 soft coral
@@ -175,7 +175,7 @@ namespace SpeedModLauncher
     }
 
     /// <summary>
-    /// Quiet Apple dark frosted-glass skin: loads embedded art ("ui.launcher.&lt;file&gt;"),
+    /// Tavern skin: loads embedded art ("ui.launcher.&lt;file&gt;"),
     /// caches crisp 3-slice bitmaps, and provides razor-sharp procedural fallbacks.
     /// </summary>
     internal static class Skin
@@ -210,16 +210,16 @@ namespace SpeedModLauncher
             return d;
         }
 
-        // ------------------------------------------------------------ fonts (clean Segoe UI sans-serif only)
+        // ------------------------------------------------------------ fonts (display and body fonts)
 
         public static Font Serif(float size)
         {
-            return BodySemibold(size);
+            return GetFont("Georgia", size, FontStyle.Bold);
         }
 
         public static Font Display(float size)
         {
-            return BodySemibold(size);
+            return GetFont("Georgia", size, FontStyle.Bold);
         }
 
         public static Font Body(float size)
@@ -273,7 +273,11 @@ namespace SpeedModLauncher
 
         public static Font FitSerif(IDeviceContext dc, string text, float size, int maxWidth, float minSize)
         {
-            return FitText(dc, text, size, maxWidth, minSize);
+            while (size > minSize && Measure(dc, text, Serif(size)).Width > maxWidth)
+            {
+                size -= 0.25f;
+            }
+            return Serif(Math.Max(size, minSize));
         }
 
         public static Size Measure(IDeviceContext dc, string text, Font f)
@@ -698,8 +702,8 @@ namespace SpeedModLauncher
                 cb.Colors = new Color[]
                 {
                     Color.FromArgb(0, 255, 255, 255),
-                    Color.FromArgb(20, 255, 255, 255),
-                    Color.FromArgb(20, 255, 255, 255),
+                    Color.FromArgb(95, 226, 174, 100),
+                    Color.FromArgb(95, 226, 174, 100),
                     Color.FromArgb(0, 255, 255, 255)
                 };
                 cb.Positions = new float[] { 0f, 0.08f, 0.92f, 1f };
@@ -756,7 +760,7 @@ namespace SpeedModLauncher
                 rad = Math.Min(10f, o.Height * 0.35f);
                 using (GraphicsPath p = Theme.RoundedRect(o, rad))
                 using (SolidBrush fb = new SolidBrush(Color.FromArgb(14, 255, 255, 255)))
-                using (Pen rp = new Pen(Color.FromArgb(20, 255, 255, 255), 1f))
+                using (Pen rp = new Pen(Color.FromArgb(95, 226, 174, 100), 1f))
                 {
                     g.FillPath(fb, p);
                     g.DrawPath(rp, p);
@@ -860,7 +864,7 @@ namespace SpeedModLauncher
             }
         }
 
-        /// <summary>Quiet elevated matte Apple card (#1B1B1E, 14px radius, 1px translucent hairline).</summary>
+        /// <summary>Blue enamel panel with a brass rim.</summary>
         public static void DrawPanelFrame(Graphics g, Rectangle r, int radius)
         {
             RectangleF o = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1.5f, r.Height - 1.5f);
@@ -869,7 +873,7 @@ namespace SpeedModLauncher
                 return;
             }
             using (GraphicsPath p = Theme.RoundedRect(o, radius))
-            using (SolidBrush fill = new SolidBrush(Theme.CardBg))
+            using (LinearGradientBrush fill = new LinearGradientBrush(o, Color.FromArgb(30, 54, 82), Theme.CardBg, 90f))
             using (Pen rim = new Pen(Theme.CardBorder, 1f))
             {
                 g.FillPath(fill, p);
@@ -1146,7 +1150,7 @@ namespace SpeedModLauncher
     internal sealed class DarkCard : Panel
     {
         public string Title = string.Empty;
-        public int CornerRadius = 14;
+        public int CornerRadius = 8;
         public bool GoldHeaderAccent;
         public bool TitleAlignLeft = true;
         public int DividerY = -1;
@@ -1176,7 +1180,7 @@ namespace SpeedModLauncher
 
             if (VerticalHairlines != null && VerticalHairlineBottom > VerticalHairlineTop)
             {
-                using (Pen vp = new Pen(Color.FromArgb(20, 255, 255, 255), 1f))
+                using (Pen vp = new Pen(Color.FromArgb(95, 226, 174, 100), 1f))
                 {
                     for (int i = 0; i < VerticalHairlines.Length; i++)
                     {
@@ -1187,10 +1191,21 @@ namespace SpeedModLauncher
 
             if (!string.IsNullOrEmpty(Title))
             {
-                string text = Title.ToUpper(CultureInfo.CurrentCulture);
-                Font f = Skin.BodySemibold(8.5f);
-                Rectangle tr = new Rectangle(18, 13, Math.Max(40, Width - 36), 18);
-                Skin.DrawText(g, text, f, tr, Theme.TextMuted,
+                string text = Title;
+                int right = Width - 18;
+                foreach (Control c in Controls)
+                {
+                    if (c.Visible && c.Top < 32 && c.Bottom > 10) right = Math.Min(right, c.Left - 8);
+                }
+                Font f = Skin.FitSerif(g, text, 10.5f, right - 42, 8f);
+                Rectangle tr = new Rectangle(33, 10, Math.Max(40, right - 33), 22);
+                using (SolidBrush gem = new SolidBrush(Theme.GoldBright))
+                {
+                    g.FillPolygon(gem, new Point[] { new Point(22, 15), new Point(26, 21), new Point(22, 27), new Point(18, 21) });
+                }
+                int start = tr.X + Skin.Measure(g, text, f).Width + 14;
+                Skin.DrawDivider(g, start, 21, right - start);
+                Skin.DrawText(g, text, f, tr, Theme.GoldBright,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             }
         }
@@ -1467,7 +1482,7 @@ namespace SpeedModLauncher
                 RectangleF r = new RectangleF(1f, 1f, Width - 2f, Height - 2f);
                 Color bg = isClose
                     ? (state == 2 ? Color.FromArgb(140, 210, 68, 68) : Color.FromArgb(75, 224, 78, 78))
-                    : (state == 2 ? Color.FromArgb(32, 255, 255, 255) : Color.FromArgb(20, 255, 255, 255));
+                    : (state == 2 ? Color.FromArgb(32, 255, 255, 255) : Color.FromArgb(95, 226, 174, 100));
                 using (GraphicsPath p = Theme.RoundedRect(r, 7f))
                 using (SolidBrush b = new SolidBrush(bg))
                 {
@@ -1532,7 +1547,7 @@ namespace SpeedModLauncher
         {
             if (Focused && Enabled && ShowFocusCues)
             {
-                using (Pen fp = new Pen(Color.FromArgb(120, 56, 204, 196), 1f))
+                using (Pen fp = new Pen(Color.FromArgb(195, 85, 200, 255), 1f))
                 using (GraphicsPath p = Theme.RoundedRect(new RectangleF(1.5f, 1.5f, Width - 3.5f, Height - 3.5f), Math.Min(10f, Height * 0.45f)))
                 {
                     g.DrawPath(fp, p);
@@ -1555,7 +1570,7 @@ namespace SpeedModLauncher
             int sz = NavIconSize;
             int ix = 14;
             int iy = (Height - sz) / 2;
-            Color iconTint = active ? Theme.GoldBright : (_hovered ? Theme.TextPrimary : Color.FromArgb(202, 202, 208));
+            Color iconTint = active ? Theme.GoldBright : (_hovered ? Theme.TextPrimary : Color.FromArgb(176, 211, 251));
             float iconAlpha = active ? 1f : (_hovered ? 0.96f : 0.80f);
             Bitmap icon = string.IsNullOrEmpty(NavIconFile) ? null : Skin.TintedGlyph(NavIconFile, sz, iconTint, iconAlpha);
             if (icon != null)
@@ -1576,7 +1591,7 @@ namespace SpeedModLauncher
                 {
                     f = Skin.FitText(g, Text, Font.Size, maxW, 7.75f);
                 }
-                Color c = active ? Theme.TextPrimary : (_hovered ? Color.FromArgb(236, 236, 240) : Color.FromArgb(182, 182, 188));
+                Color c = active ? Theme.TextPrimary : (_hovered ? Color.FromArgb(236, 236, 240) : Color.FromArgb(207, 226, 247));
                 Skin.DrawText(g, Text, f, new Rectangle(tx, 0, maxW + 6, Height), c,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             }
@@ -1747,7 +1762,7 @@ namespace SpeedModLauncher
             Skin.HighQuality(g);
 
             int trackW = Math.Max(10, Width - Pad * 2);
-            float trackH = 4f;
+            float trackH = 6f;
             float trackY = (Height - trackH) * 0.5f;
             float ratio = (_max > _min) ? (_value - _min) / (_max - _min) : 0f;
             float fillW = Math.Max(0f, trackW * ratio);
@@ -1755,29 +1770,29 @@ namespace SpeedModLauncher
             // Razor-thin matte track
             RectangleF trackRect = new RectangleF(Pad, trackY, trackW, trackH);
             using (GraphicsPath tp = Theme.RoundedRect(trackRect, trackH * 0.5f))
-            using (SolidBrush tb = new SolidBrush(Color.FromArgb(46, 46, 52)))
+            using (SolidBrush tb = new SolidBrush(Color.FromArgb(57, 79, 104)))
             {
                 g.FillPath(tb, tp);
             }
 
-            // Smooth chrono-teal -> warm champagne gradient fill
+            // Ice blue fill
             if (fillW > 1.5f)
             {
                 RectangleF activeRect = new RectangleF(Pad, trackY, fillW, trackH);
                 using (GraphicsPath ap = Theme.RoundedRect(activeRect, trackH * 0.5f))
                 using (LinearGradientBrush lgb = new LinearGradientBrush(
                     new PointF(Pad - 1f, trackY), new PointF(Pad + Math.Max(4f, fillW) + 1f, trackY),
-                    Enabled ? Color.FromArgb(38, 208, 206) : Color.FromArgb(90, 90, 96),
-                    Enabled ? Color.FromArgb(230, 194, 122) : Color.FromArgb(110, 110, 116)))
+                    Enabled ? Color.FromArgb(21, 136, 245) : Color.FromArgb(90, 90, 96),
+                    Enabled ? Color.FromArgb(87, 226, 255) : Color.FromArgb(110, 110, 116)))
                 {
                     g.FillPath(lgb, ap);
                 }
             }
 
-            // Clean soft-white circular Apple thumb (14px normal, 15px hover/drag)
+            // Faceted slider gem
             float thumbX = Pad + fillW;
             float thumbY = trackY + trackH * 0.5f;
-            float kd = (_dragging || _hovered) && Enabled ? 15f : 14f;
+            float kd = (_dragging || _hovered) && Enabled ? 21f : 19f;
 
             if ((_dragging || _hovered) && Enabled)
             {
@@ -1787,7 +1802,7 @@ namespace SpeedModLauncher
                 }
             }
 
-            Bitmap knobAsset = Skin.Knob((int)Math.Round(kd * 1.5f), Enabled);
+            Bitmap knobAsset = Skin.Knob((int)Math.Round(kd), Enabled);
             if (knobAsset != null && Skin.Has("slider_knob.png"))
             {
                 Skin.Blit(g, knobAsset, (int)Math.Round(thumbX - knobAsset.Width * 0.5f), (int)Math.Round(thumbY - knobAsset.Height * 0.5f));
@@ -1881,13 +1896,13 @@ namespace SpeedModLauncher
             bool isOn = _checked && Enabled;
             bool isHot = _hovered && Enabled;
 
-            // 1. Quiet thin Apple iOS/macOS rounded pill track
+            // 1. Toggle track
             using (GraphicsPath trackPath = Theme.RoundedRect(swRect, swH * 0.5f))
             {
                 Color trackFill = !Enabled
                     ? Color.FromArgb(36, 36, 40)
                     : (isOn
-                        ? (isHot ? Color.FromArgb(40, 184, 174) : Color.FromArgb(34, 168, 159))
+                        ? (isHot ? Color.FromArgb(31, 151, 225) : Color.FromArgb(12, 105, 192))
                         : (isHot ? Color.FromArgb(52, 52, 58) : Color.FromArgb(42, 42, 46)));
                 Color trackRim = isOn
                     ? Color.FromArgb(42, 255, 255, 255)
@@ -1900,7 +1915,7 @@ namespace SpeedModLauncher
                 }
             }
 
-            // 2. Clean soft-white circular 16x16 thumb with subtle drop shadow
+            // 2. Ivory thumb with a drop shadow
             float thumbD = 16f;
             float pad = 2f;
             float tx = _checked ? (swX + swW - thumbD - pad) : (swX + pad);
@@ -1910,8 +1925,8 @@ namespace SpeedModLauncher
             {
                 g.FillEllipse(sh, tx, ty + 1f, thumbD, thumbD);
             }
-            Color thumbTop = Enabled ? Color.FromArgb(254, 254, 255) : Color.FromArgb(148, 148, 154);
-            Color thumbBot = Enabled ? Color.FromArgb(234, 234, 240) : Color.FromArgb(132, 132, 138);
+            Color thumbTop = Enabled ? Color.FromArgb(255, 251, 216) : Color.FromArgb(148, 148, 154);
+            Color thumbBot = Enabled ? Color.FromArgb(241, 186, 92) : Color.FromArgb(132, 132, 138);
             using (LinearGradientBrush kb = new LinearGradientBrush(new RectangleF(tx, ty - 0.5f, thumbD, thumbD + 1f), thumbTop, thumbBot, 90f))
             {
                 g.FillEllipse(kb, tx, ty, thumbD, thumbD);
@@ -1940,7 +1955,7 @@ namespace SpeedModLauncher
             {
                 g.FillPath(fill, path);
                 Color border = focused
-                    ? Color.FromArgb(130, 44, 181, 172)
+                    ? Color.FromArgb(190, 64, 176, 254)
                     : (hot ? Color.FromArgb(46, 255, 255, 255) : Theme.InputBorder);
                 using (Pen rim = new Pen(border, 1f))
                 {
@@ -2104,7 +2119,7 @@ namespace SpeedModLauncher
 
             using (GraphicsPath pill = Theme.RoundedRect(rect, rad))
             {
-                using (SolidBrush bg = new SolidBrush(Color.FromArgb(32, 32, 36)))
+                using (SolidBrush bg = new SolidBrush(Color.FromArgb(12, 27, 46)))
                 {
                     g.FillPath(bg, pill);
                 }
@@ -2232,7 +2247,7 @@ namespace SpeedModLauncher
             _listBox.BorderStyle = BorderStyle.None;
             _listBox.DrawMode = DrawMode.OwnerDrawFixed;
             _listBox.ItemHeight = 24;
-            _listBox.BackColor = Color.FromArgb(26, 26, 30);
+            _listBox.BackColor = Color.FromArgb(12, 28, 46);
             _listBox.ForeColor = Theme.TextPrimary;
             _listBox.Font = Font;
             _listBox.IntegralHeight = false;
@@ -2244,7 +2259,7 @@ namespace SpeedModLauncher
                     return;
                 }
                 bool selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
-                using (SolidBrush br = new SolidBrush(selected ? Color.FromArgb(44, 44, 52) : _listBox.BackColor))
+                using (SolidBrush br = new SolidBrush(selected ? Color.FromArgb(29, 68, 105) : _listBox.BackColor))
                 {
                     e.Graphics.FillRectangle(br, e.Bounds);
                 }
@@ -2430,7 +2445,7 @@ namespace SpeedModLauncher
             TextRenderer.DrawText(g, text, Font, textRect, Enabled ? Theme.TextPrimary : Theme.TextDim,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-            // Minimal Apple chevron
+            // Dropdown chevron
             float cx = Width - 14f;
             float cy = Height * 0.5f;
             using (Pen ap = new Pen(_hovered || _dropped ? Theme.TextPrimary : Theme.TextMuted, 1.35f))
@@ -2514,7 +2529,7 @@ namespace SpeedModLauncher
                 RectangleF fill = new RectangleF(0.5f, 0.5f, fillW, Math.Max(1f, Height - 1.5f));
                 using (GraphicsPath fp = Theme.RoundedRect(fill, Height * 0.5f))
                 using (LinearGradientBrush lgb = new LinearGradientBrush(
-                    new PointF(0f, 0f), new PointF(Math.Max(2, Width), 0f), Color.FromArgb(38, 208, 206), Theme.GoldBright))
+                    new PointF(0f, 0f), new PointF(Math.Max(2, Width), 0f), Color.FromArgb(21, 136, 245), Theme.GoldBright))
                 {
                     g.FillPath(lgb, fp);
                 }
@@ -2561,7 +2576,7 @@ namespace SpeedModLauncher
     internal sealed class StatusPill : Control
     {
         private Color _dotColor = Theme.TextMuted;
-        private Color _fillColor = Color.FromArgb(32, 32, 36);
+        private Color _fillColor = Color.FromArgb(12, 27, 46);
         private Color _borderColor = Color.FromArgb(26, 255, 255, 255);
         private bool _showDot = true;
         private PillLook _look = PillLook.Pill;
@@ -2677,13 +2692,13 @@ namespace SpeedModLauncher
 
             if (_look == PillLook.Medallion)
             {
-                // Sleek quiet frosted speed readout pill (matches launcher_concept_apple.png "x3")
+                // Inset multiplier readout
                 RectangleF mr = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
                 float rad = Math.Min(10f, mr.Height * 0.45f);
-                Color bg = _hovered ? Color.FromArgb(44, 44, 50) : Color.FromArgb(34, 34, 39);
+                Color bg = _hovered ? Theme.HeaderBg : Theme.InputBg;
                 Color rim = _hovered
                     ? Color.FromArgb(140, 216, 177, 104)
-                    : (_lit ? Color.FromArgb(52, 255, 255, 255) : Color.FromArgb(26, 255, 255, 255));
+                    : (_lit ? Theme.GoldBorder : Theme.InputBorder);
                 using (GraphicsPath p = Theme.RoundedRect(mr, rad))
                 using (SolidBrush fb = new SolidBrush(bg))
                 using (Pen rp = new Pen(rim, 1f))
@@ -2692,11 +2707,11 @@ namespace SpeedModLauncher
                     g.DrawPath(rp, p);
                 }
                 Font f = Skin.FitText(g, text, Font.Size, Math.Max(16, Width - 14), 8.5f);
-                Skin.DrawText(g, text, f, ClientRectangle, _lit ? Theme.TextPrimary : Theme.TextMuted, center);
+                Skin.DrawText(g, text, f, ClientRectangle, _lit ? Theme.GoldBright : Theme.TextMuted, center);
                 return;
             }
 
-            // Frosted pill (header AUTO / speed badge or general status pill)
+            // Header AUTO / speed badge or general status pill
             RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
             float pillRad = rect.Height * 0.5f;
             Color fillCol = _fillColor;
@@ -2704,8 +2719,8 @@ namespace SpeedModLauncher
 
             if (_look == PillLook.TealPlate)
             {
-                fillCol = _hovered ? Color.FromArgb(26, 62, 58) : Color.FromArgb(20, 48, 46);
-                rimCol = _hovered ? Color.FromArgb(135, 56, 204, 176) : Color.FromArgb(92, 48, 196, 158);
+                fillCol = _hovered ? Color.FromArgb(21, 89, 140) : Color.FromArgb(12, 55, 94);
+                rimCol = _hovered ? Color.FromArgb(170, 106, 210, 255) : Color.FromArgb(190, 64, 176, 254);
             }
             else if (_look == PillLook.GoldPlate)
             {
@@ -2714,7 +2729,7 @@ namespace SpeedModLauncher
             }
             else if (_look == PillLook.BronzePlate)
             {
-                fillCol = _hovered ? Color.FromArgb(44, 44, 50) : Color.FromArgb(32, 32, 37);
+                fillCol = _hovered ? Color.FromArgb(44, 44, 50) : Color.FromArgb(24, 46, 70);
                 rimCol = _hovered ? Color.FromArgb(48, 255, 255, 255) : Color.FromArgb(28, 255, 255, 255);
             }
 

@@ -19,11 +19,11 @@ An independent, open-source animation speed mod and Battlegrounds overlay for He
 
 ## Features
 
-### 1. Quiet Apple-Styled Launcher, Animation Speed & Fast Reconnect
-- **Quiet Apple Dark Frosted-Glass Launcher**: Clean translucent dark-glass borderless window with sidebar navigation (`4` tabs: Overview, Overlay & Keys, BG Reference, Diagnostics), emerald **Play** button, quick speed presets (`x1`, `x2`, `x3`, `x5`, `MAX`), system tray minimize support, and live top-bar `AUTO` status + Reconnect action.
+### 1. Tavern Launcher, Animation Speed & Fast Reconnect
+- **Tavern Launcher**: Midnight-blue panels, brass trim and a snowy tavern illustration in a borderless window with sidebar navigation (`4` tabs: Overview, Overlay & Keys, BG Reference, Diagnostics), sapphire **Play** button, quick speed presets (`x1`, `x2`, `x3`, `x5`, `MAX`), system tray minimize support, and live top-bar `AUTO` status + Reconnect action.
 - **Adjustable Speed (`x1` – `x10`)**: Speeds up combat, tavern animations, and card resolution cleanly via `TimeScaleMgr`.
 - **Smart Phase Auto-Speed**: Automatically switches speed by game phase (`Menu` / `Shop` / `Combat` + **Long Combat Ramp** after sustained combat); manual speed changes hold as a temporary override until the next phase transition, controllable from the in-game `AUTO` pill or the Launcher's **Auto-Speed** controls.
-- **Dynamic Island / Liquid Glass In-Game Speed Capsule** (draggable): Translucent dark frosted-glass floating pill with subtle gold/teal accents and crisp icon controls:
+- **In-Game Speed Capsule** (draggable): A compact brass-framed bar with a speed readout and blue action buttons.
   - **Mouse wheel** over the speed capsule adjusts speed in smooth `±0.25` increments.
   - **`−` / `+`** buttons change speed by the configured step.
   - **Speed readout (`xN`)** toggles between `x1` and your remembered speed.
@@ -31,7 +31,7 @@ An independent, open-source animation speed mod and Battlegrounds overlay for He
   - **`AUTO`** pill toggles Smart Phase Auto-Speed with live phase toast feedback.
   - **Reconnect** button triggers an instant fast reconnect (`ReconnectToGame()`) while preserving scanned BG opponent boards and combat memory across `F5`.
   - **BG Assistant** button toggles the Battlegrounds Assistant overlay (`F6`).
-- **Liquid Glass Server Ping Pill**: Compact floating pill with live signal bars measuring TCP latency (`ms`) to the connected Hearthstone server (`EU` / `US` / `AP`).
+- **Server Ping Indicator**: Compact floating pill with live signal bars measuring TCP latency (`ms`) to the connected Hearthstone server (`EU` / `US` / `AP`).
 - **Overlay Customization**: Adjust overlay scale (`75%–140%`), opacity (`35%–100%`), lock overlay drag position, and reset saved overlay positions in one click.
 - **Configurable Hotkeys** (`SpeedMod.json` or GUI):
   - `F1`: Slower · `F2`: Faster · `F3`: Reset / Toggle `x1` · `F4`: Max Speed · `F5`: Reconnect · `F6`: Toggle BG Panel.

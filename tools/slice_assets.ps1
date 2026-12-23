@@ -1,3 +1,4 @@
+# Legacy skin only. For the current tavern theme use tools/tavern_skin.py.
 # SpeedMod v2.5 Apple-inspired quiet/soft/thin UI art pipeline.
 #
 # Slices & refines Codex ImageGen raw sheets (git-ignored .\art_src) into the
