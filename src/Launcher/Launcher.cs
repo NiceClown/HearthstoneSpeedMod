@@ -15,11 +15,22 @@ namespace SpeedModLauncher
     internal static class Program
     {
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
             // Must run before anything that touches Mono.Cecil: the launcher ships
             // without Mono.Cecil.dll and loads it from its own embedded resources.
             EmbeddedAssets.RegisterAssemblyResolver();
+            if (args.Length > 0 && args[0] == "--apply-update")
+            {
+                try { GitHubUpdater.ApplyUpdate(Application.ExecutablePath, args); }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(ex.Message, "SpeedMod Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                return;
+            }
+            if (args.Length == 2 && args[0] == "--updated")
+                GitHubUpdater.CleanupHelper(Application.ExecutablePath, args[1]);
             InstallerCore.RuntimeSourceProvider = delegate
             {
                 return EmbeddedAssets.ExtractToCache(EmbeddedAssets.RuntimeResource, "SpeedMod.dll");
@@ -202,6 +213,8 @@ namespace SpeedModLauncher
         private bool _bgUpdating;
         private bool _checkingAppUpdate;
         private bool _selfUpdating;
+        private bool _autoUpdatePending;
+        private DateTime _nextUpdateCheck;
         private bool _lastGameRunning;
         private DateTime _lastConfigStamp = DateTime.MinValue;
         private float _rememberedSpeed = 3f;
@@ -242,6 +255,7 @@ namespace SpeedModLauncher
             SelectPage(0);
             ApplyLocalization();
             ApplyDefaults();
+            Shown += delegate { StartBackgroundUpdateCheck(false); };
             SetupTimers();
             DetectGame();
         }
@@ -1558,7 +1572,13 @@ namespace SpeedModLauncher
         private void SetupTimers()
         {
             _pollTimer.Interval = 1000;
-            _pollTimer.Tick += delegate { PollLiveState(); };
+            _pollTimer.Tick += delegate
+            {
+                PollLiveState();
+                if (_selfUpdating || _checkingAppUpdate) return;
+                if (DateTime.UtcNow >= _nextUpdateCheck) StartBackgroundUpdateCheck(false);
+                else if (_autoUpdatePending) DoSelfUpdateFromGitHub();
+            };
             _pollTimer.Start();
 
             _saveFlashTimer.Interval = 1800;
@@ -1615,7 +1635,7 @@ namespace SpeedModLauncher
             RefreshFastState();
             RefreshBgDbBanner();
             StartBackgroundCascCheck(false);
-            StartBackgroundUpdateCheck(false);
+
             if (BgDataCore.IsDatabaseStale(_resolvedGame, 6) ||
                 (_bgDb != null && !string.Equals(_bgDb.Locale, Loc.HearthstoneJsonLocale, StringComparison.OrdinalIgnoreCase)))
             {
@@ -1846,7 +1866,7 @@ namespace SpeedModLauncher
             _browseButton.Enabled = !_busy;
             _refreshButton.Enabled = !_busy;
             _langButton.Enabled = !_busy;
-            _appUpdateButton.Enabled = !_busy && !_selfUpdating;
+            _appUpdateButton.Enabled = !_busy && !_selfUpdating && !_dirty && !_bgUpdating && !_lastGameRunning;
             _openFolderButton.Enabled = hasGame;
             _checkCascButton.Enabled = !blocked;
             _recoverCascButton.Enabled = !blocked && !running && (_cascReport == null || _cascReport.Available);
@@ -3145,6 +3165,7 @@ namespace SpeedModLauncher
         {
             if (_checkingAppUpdate || _selfUpdating) return;
             _checkingAppUpdate = true;
+            _nextUpdateCheck = DateTime.UtcNow.AddHours(1);
             ThreadPool.QueueUserWorkItem(delegate
             {
                 UpdateCheckResult res = GitHubUpdater.CheckLatestRelease();
@@ -3154,23 +3175,29 @@ namespace SpeedModLauncher
                     BeginInvoke(new Action(delegate
                     {
                         _checkingAppUpdate = false;
-                        if (res.Success && res.UpdateAvailable)
+                        if (!res.Success)
+                        {
+                            Log("GitHub: " + res.ErrorMessage);
+                            return;
+                        }
+                        _autoUpdatePending = res.UpdateAvailable;
+                        if (res.UpdateAvailable)
                         {
                             _pendingAppUpdate = res;
                             _appUpdateButton.Visible = true;
                             _appUpdateButton.Text = Loc.T("Обновить ", "Update ") + res.TagName;
                             _toolTip.SetToolTip(_appUpdateButton, Loc.T(
-                                "Доступна новая версия " + res.TagName + " на GitHub. Нажмите для автообновления.",
-                                "New release " + res.TagName + " available on GitHub. Click to auto-update."));
+                                "Версия " + res.TagName + " установится автоматически. Сохраните настройки и закройте игру.",
+                                "Version " + res.TagName + " will install automatically. Save changes and close the game."));
                             Log(Loc.T("GitHub: найдено обновление SpeedMod ", "GitHub: update available — SpeedMod ") + res.TagName);
                         }
                         else
                         {
                             _pendingAppUpdate = null;
                             _appUpdateButton.Visible = false;
-                            if (verbose && res.Success)
+                            if (verbose)
                             {
-                                Log(Loc.T("GitHub: установлена актуальная версия v", "GitHub: up to date (v") + res.CurrentVersion + ").");
+                                Log(Loc.T("GitHub: установлена актуальная версия (v", "GitHub: up to date (v") + res.CurrentVersion + ").");
                             }
                         }
                         UpdateActionStates(_lastStatus);
@@ -3182,27 +3209,14 @@ namespace SpeedModLauncher
 
         private void DoSelfUpdateFromGitHub()
         {
-            if (_pendingAppUpdate == null || !_pendingAppUpdate.UpdateAvailable || _busy || _selfUpdating) return;
-            string notes = string.IsNullOrEmpty(_pendingAppUpdate.ReleaseNotes)
-                ? string.Empty
-                : ("\n\n" + (_pendingAppUpdate.ReleaseNotes.Length > 360
-                    ? _pendingAppUpdate.ReleaseNotes.Substring(0, 360) + "..."
-                    : _pendingAppUpdate.ReleaseNotes));
-
-            DialogResult ask = MessageBox.Show(this,
-                Loc.T("Скачать и установить SpeedMod " + _pendingAppUpdate.TagName + " с GitHub?\nЛаунчер автоматически закроется и перезапустится с новой версией." + notes,
-                      "Download and install SpeedMod " + _pendingAppUpdate.TagName + " from GitHub?\nThe launcher will close and restart with the new version automatically." + notes),
-                Loc.T("Обновление SpeedMod", "Update SpeedMod"),
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (ask != DialogResult.Yes) return;
-
-            if (string.IsNullOrEmpty(_pendingAppUpdate.DownloadUrl))
-            {
-                try { Process.Start(_pendingAppUpdate.ReleaseUrl ?? GitHubUpdater.RepoHtmlUrl + "/releases"); }
-                catch { }
+            if (_pendingAppUpdate == null || _busy || _selfUpdating || _checkingAppUpdate ||
+                _dirty || _bgUpdating || !Enabled || Application.OpenForms.Count > 1 || InstallerCore.IsGameRunning())
                 return;
-            }
 
+            _autoUpdatePending = false; // retry only on click or at the next scheduled check
+            _appUpdateButton.Text = Loc.T("Обновление…", "Updating…");
+            Enabled = false;
+            if (_trayMenu != null) _trayMenu.Enabled = false;
             _selfUpdating = true;
             SetBusy(true);
             SetGlobalProgress(true, 10);
@@ -3233,10 +3247,12 @@ namespace SpeedModLauncher
                         else
                         {
                             _selfUpdating = false;
+                            Enabled = true;
+                            if (_trayMenu != null) _trayMenu.Enabled = true;
+                            _appUpdateButton.Text = Loc.T("Повторить ", "Retry ") + info.TagName;
+                            _toolTip.SetToolTip(_appUpdateButton, res.Message);
                             SetBusy(false);
                             Log(Loc.T("ОШИБКА обновления: ", "Update ERROR: ") + res.Message);
-                            MessageBox.Show(this, res.Message, Loc.T("Ошибка обновления", "Update Error"),
-                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         }
                     }));
                 }

@@ -4,6 +4,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Text;
 
 namespace SpeedModCore
@@ -19,6 +22,7 @@ namespace SpeedModCore
         public string DownloadUrl;
         public string AssetName;
         public long AssetSize;
+        public string AssetDigest;
         public string ReleaseNotes;
         public string ErrorMessage;
     }
@@ -42,7 +46,7 @@ namespace SpeedModCore
 
             try
             {
-                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
             }
             catch
             {
@@ -50,7 +54,8 @@ namespace SpeedModCore
 
             try
             {
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(LatestReleaseApiUrl);
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(LatestReleaseApiUrl + "?check=" + DateTime.UtcNow.Ticks);
+                req.AllowAutoRedirect = false;
                 req.Method = "GET";
                 req.Timeout = 8000;
                 req.ReadWriteTimeout = 8000;
@@ -80,6 +85,12 @@ namespace SpeedModCore
                 }
 
                 res.TagName = MiniJson.GetStr(root, "tag_name");
+                if (MiniJson.GetBool(root, "draft") || MiniJson.GetBool(root, "prerelease") ||
+                    !Regex.IsMatch(res.TagName ?? "", @"\A[vV]?[0-9]{1,9}(\.[0-9]{1,9}){2,3}\z"))
+                {
+                    res.ErrorMessage = Loc.T("Ожидается стабильный релиз GitHub.", "Expected a stable GitHub release.");
+                    return res;
+                }
                 res.LatestVersion = NormalizeVersionTag(res.TagName);
                 res.ReleaseUrl = MiniJson.GetStr(root, "html_url");
                 if (string.IsNullOrEmpty(res.ReleaseUrl))
@@ -98,20 +109,15 @@ namespace SpeedModCore
                         string name = MiniJson.GetStr(a, "name");
                         string url = MiniJson.GetStr(a, "browser_download_url");
                         if (string.Equals(name, "SpeedModLauncher.exe", StringComparison.OrdinalIgnoreCase) &&
-                            !string.IsNullOrEmpty(url))
+                            url == RepoHtmlUrl + "/releases/download/" + res.TagName + "/SpeedModLauncher.exe")
                         {
                             res.AssetName = name;
                             res.DownloadUrl = url;
                             res.AssetSize = MiniJson.GetInt(a, "size", 0);
+                            res.AssetDigest = MiniJson.GetStr(a, "digest");
                             break;
                         }
                     }
-                }
-
-                if (string.IsNullOrEmpty(res.LatestVersion))
-                {
-                    res.ErrorMessage = Loc.T("Тег релиза не найден.", "Release tag not found.");
-                    return res;
                 }
 
                 res.Success = true;
@@ -120,16 +126,7 @@ namespace SpeedModCore
             }
             catch (WebException wex)
             {
-                HttpWebResponse errResp = wex.Response as HttpWebResponse;
-                if (errResp != null && errResp.StatusCode == HttpStatusCode.NotFound)
-                {
-                    res.Success = true;
-                    res.LatestVersion = res.CurrentVersion;
-                    res.TagName = "v" + res.CurrentVersion;
-                    res.ReleaseUrl = ReleasesHtmlUrl;
-                    res.UpdateAvailable = false;
-                    return res;
-                }
+                if (wex.Response != null) wex.Response.Close();
                 res.ErrorMessage = wex.Message;
                 return res;
             }
@@ -156,104 +153,133 @@ namespace SpeedModCore
                     "Current executable path not found."));
             }
 
+            if (info.DownloadUrl != RepoHtmlUrl + "/releases/download/" + info.TagName + "/SpeedModLauncher.exe" ||
+                !info.Success || !info.UpdateAvailable || CompareVersions(info.LatestVersion, InstallerCore.AppVersion) <= 0 ||
+                info.AssetSize < 200000 || info.AssetSize > 67108864 ||
+                !Regex.IsMatch(info.AssetDigest ?? "", @"\Asha256:[0-9a-fA-F]{64}\z"))
+                return new OpResult(false, Loc.T("Не удалось проверить данные релиза.", "Cannot verify release metadata."));
+
+            string prefix = currentExePath + "." + Guid.NewGuid().ToString("N");
+            string staged = prefix + ".new";
+            string helper = prefix + ".swap.exe";
             try
             {
-                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
-            }
-            catch
-            {
-            }
-
-            string newPath = currentExePath + ".new";
-            try
-            {
-                if (File.Exists(newPath))
-                {
-                    File.Delete(newPath);
-                }
-
                 HttpWebRequest req = (HttpWebRequest)WebRequest.Create(info.DownloadUrl);
-                req.Method = "GET";
-                req.Timeout = 20000;
-                req.ReadWriteTimeout = 20000;
-                req.AllowAutoRedirect = true;
+                req.Timeout = req.ReadWriteTimeout = 20000;
                 req.UserAgent = RepoName + "/" + InstallerCore.AppVersion;
-
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 using (Stream input = resp.GetResponseStream())
-                using (FileStream output = new FileStream(newPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (FileStream output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    long total = resp.ContentLength > 0 ? resp.ContentLength : info.AssetSize;
+                    if (resp.ResponseUri.Scheme != Uri.UriSchemeHttps || resp.StatusCode != HttpStatusCode.OK)
+                        throw new InvalidDataException("Invalid download response.");
                     byte[] buf = new byte[32768];
-                    long readTotal = 0;
                     int n;
                     while ((n = input.Read(buf, 0, buf.Length)) > 0)
                     {
+                        if (output.Length + n > info.AssetSize) throw new InvalidDataException("Invalid file size.");
                         output.Write(buf, 0, n);
-                        readTotal += n;
-                        if (progress != null && total > 0)
-                        {
-                            int pct = (int)Math.Min(100, Math.Max(1, (readTotal * 100L) / total));
-                            progress(pct);
-                        }
+                        if (progress != null) progress((int)(output.Length * 100 / info.AssetSize));
                     }
+                    if (output.Length != info.AssetSize) throw new InvalidDataException("Incomplete download.");
                 }
-
-                FileInfo fi = new FileInfo(newPath);
-                if (!fi.Exists || fi.Length < 200000)
+                VerifyDownload(staged, info.AssetDigest);
+                // Read metadata without loading or executing the downloaded assembly.
+                using (Mono.Cecil.AssemblyDefinition asm = Mono.Cecil.AssemblyDefinition.ReadAssembly(staged))
                 {
-                    try { if (fi.Exists) File.Delete(newPath); } catch { }
-                    return new OpResult(false, Loc.T(
-                        "Скачанный файл повреждён или слишком мал.",
-                        "Downloaded update file is corrupted or too small."));
+                    var core = asm.MainModule.GetType("SpeedModCore.InstallerCore");
+                    bool matches = false;
+                    if (core != null && asm.EntryPoint != null && asm.Name.Name == "SpeedModLauncher")
+                        foreach (var field in core.Fields)
+                            if (field.Name == "AppVersion" && field.Constant as string == info.LatestVersion) matches = true;
+                    if (!matches) throw new InvalidDataException("Launcher version does not match GitHub tag.");
                 }
 
-                byte[] header = new byte[2];
-                using (FileStream fs = new FileStream(newPath, FileMode.Open, FileAccess.Read, FileShare.Read))
-                {
-                    if (fs.Read(header, 0, 2) < 2 || header[0] != 0x4D || header[1] != 0x5A)
-                    {
-                        try { File.Delete(newPath); } catch { }
-                        return new OpResult(false, Loc.T(
-                            "Скачанный файл не является корректным PE/EXE.",
-                            "Downloaded file is not a valid Windows executable."));
-                    }
-                }
-
-                int pid = Process.GetCurrentProcess().Id;
-                string cmdPath = Path.Combine(Path.GetTempPath(), "speedmod_selfupdate_" + pid + ".cmd");
-                string batch =
-                    "@echo off\r\n" +
-                    "setlocal\r\n" +
-                    "for /L %%i in (1,1,40) do (\r\n" +
-                    "  tasklist /FI \"PID eq " + pid + "\" 2>NUL | find /I \"" + pid + "\" >NUL\r\n" +
-                    "  if errorlevel 1 goto apply\r\n" +
-                    "  ping -n 1 -w 500 127.0.0.1 >NUL\r\n" +
-                    ")\r\n" +
-                    ":apply\r\n" +
-                    "move /Y \"" + newPath + "\" \"" + currentExePath + "\" >NUL 2>&1\r\n" +
-                    "if exist \"" + currentExePath + "\" start \"\" \"" + currentExePath + "\"\r\n" +
-                    "del \"%~f0\" >NUL 2>&1\r\n";
-
-                File.WriteAllText(cmdPath, batch, Encoding.Default);
-
-                ProcessStartInfo psi = new ProcessStartInfo();
-                psi.FileName = "cmd.exe";
-                psi.Arguments = "/c \"" + cmdPath + "\"";
-                psi.UseShellExecute = false;
-                psi.CreateNoWindow = true;
-                psi.WindowStyle = ProcessWindowStyle.Hidden;
-                Process.Start(psi);
-
-                return new OpResult(true, Loc.T(
-                    "Обновление скачано. Лаунчер перезапустится...",
-                    "Update downloaded. Restarting launcher..."));
+                // Use our own executable as a short-lived helper, including on Unicode paths.
+                File.Copy(currentExePath, helper);
+                StartProcess(helper, "--apply-update " + Process.GetCurrentProcess().Id + " " + info.AssetDigest);
+                return new OpResult(true, Loc.T("Обновление проверено. Перезапуск…", "Update verified. Restarting…"));
             }
             catch (Exception ex)
             {
-                try { if (File.Exists(newPath)) File.Delete(newPath); } catch { }
-                return new OpResult(false, Loc.T("Ошибка обновления: ", "Update failed: ") + ex.Message);
+                TryRemove(staged);
+                TryRemove(helper);
+                return new OpResult(false, ex.Message);
             }
+        }
+
+        private static void VerifyDownload(string path, string expected)
+        {
+            using (SHA256 hash = SHA256.Create())
+            using (Stream input = File.OpenRead(path))
+            {
+                string digest = "sha256:" + BitConverter.ToString(hash.ComputeHash(input)).Replace("-", "");
+                if (!string.Equals(digest, expected, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("SHA-256 mismatch.");
+            }
+        }
+
+        private static void StartProcess(string path, string args)
+        {
+            ProcessStartInfo psi = new ProcessStartInfo(path, args);
+            psi.UseShellExecute = false;
+            psi.WorkingDirectory = Path.GetDirectoryName(path);
+            using (Process process = Process.Start(psi))
+                if (process == null) throw new IOException("Cannot start launcher.");
+        }
+
+        private static void TryRemove(string path)
+        {
+            try { File.Delete(path); } catch { }
+        }
+
+        public static void ApplyUpdate(string self, string[] args)
+        {
+            Match m = Regex.Match(self, @"\A(.+\.exe)\.([a-f0-9]{32})\.swap\.exe\z", RegexOptions.IgnoreCase);
+            int pid;
+            if (!m.Success || args.Length != 3 || !int.TryParse(args[1], out pid) || pid <= 0)
+                throw new InvalidOperationException("Invalid update helper.");
+            string target = m.Groups[1].Value;
+            string id = m.Groups[2].Value;
+            string staged = target + "." + id + ".new";
+            string backup = target + "." + id + ".bak";
+            try
+            {
+                Process parent = null;
+                try { parent = Process.GetProcessById(pid); } catch (ArgumentException) { }
+                using (parent)
+                    if (parent != null && !parent.WaitForExit(30000))
+                        throw new TimeoutException("Launcher is still running.");
+
+                // Do not overwrite another update that finished first.
+                using (SHA256 hash = SHA256.Create())
+                using (Stream input = File.OpenRead(self))
+                    VerifyDownload(target, "sha256:" + BitConverter.ToString(hash.ComputeHash(input)).Replace("-", ""));
+                VerifyDownload(staged, args[2]);
+                File.Replace(staged, target, backup);
+                try { StartProcess(target, "--updated " + id); }
+                catch
+                {
+                    File.Replace(backup, target, null);
+                    throw;
+                }
+                TryRemove(backup);
+            }
+            finally { TryRemove(staged); }
+        }
+
+        public static void CleanupHelper(string current, string id)
+        {
+            if (!Regex.IsMatch(id, @"\A[a-f0-9]{32}\z")) return;
+            string helper = current + "." + id + ".swap.exe";
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                for (int i = 0; i < 30 && File.Exists(helper); i++)
+                {
+                    Thread.Sleep(200);
+                    TryRemove(helper);
+                }
+            });
         }
 
         public static string NormalizeVersionTag(string tag)

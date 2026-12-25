@@ -49,7 +49,7 @@ An independent, open-source animation speed mod and Battlegrounds overlay for He
 - **Auto Language Detection (`Auto / EN / RU`)**: Detects Windows OS UI language automatically (`en` or `ru`), or lets you switch manually in the launcher — syncing both the launcher UI and in-game overlay + HearthstoneJSON card database (`enUS` / `ruRU`).
 - **Free Zero-API-Key Automatic Russian Translation**: Automatically translates BG meta guides into Russian without any API key, preserving official localized Hearthstone card names and caching results locally by content hash.
 - **No-VPN Daily BG Database Mirrors & Offline Fallback**: Battlegrounds database updates pull from RU-accessible daily GitHub/jsDelivr mirrors (automated via GitHub Actions) with an embedded offline fallback snapshot, so users in Russia need no VPN.
-- **GitHub Releases Update Check**: Launcher checks `NiceClown/HearthstoneSpeedMod` releases automatically and offers one-click self-update with safe executable replacement.
+- **Automatic launcher updates (v2.6.1+)**: On startup and hourly, the launcher checks the latest stable GitHub release. It waits for Hearthstone to close and for pending settings to be saved. It verifies the download size, GitHub SHA-256 digest and embedded version before replacing itself and restarting. If a download fails, the existing launcher keeps working. Retry from the sidebar or wait for the next check. The launcher folder must be writable. On v2.6.0, click **Update** once to upgrade to v2.6.1.
 
 ### 4. Local CASC Verification & Recovery
 - Verifies `Assembly-CSharp.dll` MD5 against Hearthstone's local CASC storage and checks all 5 runtime hooks before patching.
